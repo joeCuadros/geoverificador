@@ -148,8 +148,11 @@ export function filtrarServicios(servicios: readonly ServicioCercano[], radios: 
     .sort(porDistancia);
 }
 
-/** Cuántos servicios se dibujan como máximo en el mapa (repartidos entre los grupos, los más cercanos de cada uno): el total sigue a la vista en el tablero. */
-export const TOPE_DE_SERVICIOS_EN_MAPA = 300;
+/**
+ * Cuántos servicios entran como máximo en el mapa (repartidos entre los grupos, los más cercanos de cada uno): el total sigue a la vista en el tablero. Se dibujan
+ * agrupados en cúmulos (`agrupar.ts`), así que el tope ya no es lo que mantiene el mapa legible, sino lo que mantiene acotado el trabajo del navegador.
+ */
+export const TOPE_DE_SERVICIOS_EN_MAPA = 1500;
 
 /**
  * Los servicios que se dibujan en el mapa: los de los anillos que no están ocultos (un anillo oculto esconde su círculo y los servicios de su franja), del grupo

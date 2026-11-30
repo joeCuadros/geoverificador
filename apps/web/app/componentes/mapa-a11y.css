@@ -65,4 +65,12 @@
 .leaflet-marker-icon.ent-servicio.ent-activo { z-index: 1000 !important; }
 .leaflet-marker-icon.ent-servicio.ent-activo span { transform: scale(1.45); outline: 0; }
 .leaflet-marker-icon.ent-servicio.ent-activo .halo { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .leaflet-marker-icon.ent-servicio span { transition: none; } }
+
+/* Cúmulos de servicios: un círculo de tinta con el número (no tiene la forma de ningún grupo, así que no se confunde con un servicio) y un doble aro blanco y de tinta.
+   Más servicios, más grande (36, 42 o 48 px); el cúmulo que contiene al servicio activo se agranda y toma el contorno de resalte, como un servicio suelto. */
+.mapa-lienzo .mapa .leaflet-marker-icon.ent-cumulo { display: flex; align-items: center; justify-content: center; cursor: zoom-in; }
+.leaflet-marker-icon.ent-cumulo span { display: flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; border: 3px solid var(--sobre-mapa); border-radius: 50%; background: var(--tinta-mapa); color: var(--sobre-mapa); box-shadow: 0 0 0 2px var(--tinta-mapa), 0 1px 5px rgba(0, 0, 0, .5); font: 700 .85rem/1 var(--sans); font-variant-numeric: tabular-nums; transition: transform .12s ease-out; }
+.leaflet-marker-icon.ent-cumulo.ent-activo { z-index: 1000 !important; }
+.leaflet-marker-icon.ent-cumulo.ent-activo span { outline: 3px solid var(--tinta-mapa); outline-offset: 4px; transform: scale(1.2); }
+.leaflet-marker-icon.ent-cumulo:focus-visible { outline: 0; }
+@media (prefers-reduced-motion: reduce) { .leaflet-marker-icon.ent-servicio span, .leaflet-marker-icon.ent-cumulo span { transition: none; } }

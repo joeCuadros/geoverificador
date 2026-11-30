@@ -7,6 +7,9 @@ import { abrir, abrirTablero, expect, filaDeServicio, ficha, mapa, marcadorDeSer
 
 type Entorno = Awaited<ReturnType<typeof abrirTablero>>;
 
+/** Cuántos servicios entran como máximo en el mapa (`TOPE_DE_SERVICIOS_EN_MAPA` de lib/tablero.ts): los demás solo están en la lista. */
+const TOPE_EN_MAPA = 1500;
+
 /** El grupo con menos servicios (pero alguno) dentro del anillo exterior: sus marcadores no se pisan y se pueden señalar uno por uno. */
 function grupoPequeno(e: Entorno): string {
   const ultimo = e.metricas.anillos[e.metricas.anillos.length - 1].porGrupo as Record<string, { n: number }>;
@@ -181,10 +184,10 @@ test.describe('tablero del entorno', () => {
 
   test('ocultar un anillo quita del mapa los servicios de su franja; la lista no cambia', async ({ page }) => {
     const e = await abrirTablero(page);
-    await expect(mapa(page)).toHaveAttribute('data-servicios', String(Math.min(300, e.servicios.length)));
+    await expect(mapa(page)).toHaveAttribute('data-servicios', String(Math.min(TOPE_EN_MAPA, e.servicios.length)));
     const dentro = e.servicios.filter((s: any) => s.distanciaM <= e.radios[0]).length;
     await tablero(page).getByRole('checkbox', { name: /^Ver en el mapa el anillo 2/ }).uncheck();
-    await expect(mapa(page)).toHaveAttribute('data-servicios', String(Math.min(300, dentro)));
+    await expect(mapa(page)).toHaveAttribute('data-servicios', String(Math.min(TOPE_EN_MAPA, dentro)));
     await expect(tablero(page).getByTestId('cuenta-servicios')).toContainText(`de ${e.servicios.length}`);
     await tablero(page).getByRole('checkbox', { name: /^Ver en el mapa el anillo 1/ }).uncheck();
     await expect(mapa(page)).toHaveAttribute('data-servicios', '0');
@@ -193,10 +196,8 @@ test.describe('tablero del entorno', () => {
 
   test('si hay más servicios de los que caben en el mapa, lo dice y reparte el cupo entre los grupos', async ({ page }) => {
     const e = await abrirTablero(page);
-    test.skip(e.servicios.length <= 300, 'solo aplica donde hay más de 300 servicios');
-    await expect(tablero(page).getByTestId('nota-cupo-mapa')).toContainText(`300 de ${e.servicios.length}`);
-    const grupos = await mapa(page).locator('[data-servicio]').evaluateAll((ms) => new Set(ms.map((m) => m.getAttribute('data-grupo'))).size);
-    expect(grupos).toBeGreaterThanOrEqual(8);
+    test.skip(e.servicios.length <= TOPE_EN_MAPA, `solo aplica donde hay más de ${TOPE_EN_MAPA} servicios`);
+    await expect(tablero(page).getByTestId('nota-cupo-mapa')).toContainText(`${TOPE_EN_MAPA} de ${e.servicios.length}`);
   });
 
   test('los peligros cercanos se listan con su distancia, su anillo y su fuente, y se aclara que son contexto', async ({ page }) => {

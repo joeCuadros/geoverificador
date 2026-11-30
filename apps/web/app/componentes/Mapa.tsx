@@ -8,7 +8,9 @@ import type { CapaInfo, CapaServida } from '../../lib/capas.ts';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
 import type { LugarDeFicha, ReporteDePunto } from '../../lib/reporte.ts';
-import { serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno } from '../../lib/tablero.ts';
+import type { Cumulo } from '../../lib/agrupar.ts';
+import { zoomParaSeparar } from '../../lib/agrupar.ts';
+import { serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno, type ServicioConAnillo } from '../../lib/tablero.ts';
 import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import {
   PANE_DE_CAPA,
@@ -21,7 +23,6 @@ import {
   dibujarAnillos,
   dibujarLugares,
   dibujarRespuesta,
-  dibujarServicios,
   dibujarViaje,
   elementosCercanos,
   etiquetaDeServicio,
@@ -29,8 +30,8 @@ import {
   nombreDeAviso,
   type ElementoAbrible,
   type LugarDibujado,
-  type ServicioDibujado,
 } from './dibujo.ts';
+import { crearCapaDeServicios, type CapaDeServicios } from './capa-servicios.ts';
 import { alAbrirSuperficie, avisarSuperficie, type EstadoCapa } from './interfaz.ts';
 import { PanelCapas, type ListaDeCapa } from './PanelCapas.tsx';
 import type { EstadoViaje, PuntoElegido } from './tipos.ts';
@@ -77,6 +78,8 @@ interface Props {
 const SIN_ANIMACION = { animate: false } as const;
 const RETARDO_MOVER_MS = 350;
 const FICHA_RADIO_VISTA_M = 1500;
+/** Cuánto más allá de lo que se ve (como fracción del tamaño de la vista) se dibujan servicios, para que al desplazar el mapa no aparezcan de golpe. */
+const VISTA_EXTRA = 0.5;
 
 const AYUDA_DEL_MAPA =
   'Elige un punto con un clic o un toque. Con el teclado: enfoca el mapa, muévelo con las flechas (con más y menos se acerca o se aleja) y pulsa «Ver ficha del centro del mapa» para ver la ficha del punto que queda en la mira del centro. Lo que dibujan las capas también está en la «Lista de elementos de esta vista» del panel de capas.';
@@ -96,7 +99,8 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
   const marcaPunto = useRef<Leaflet.Marker | null>(null);
   const marcasAviso = useRef(new Map<number, Leaflet.Marker>());
   const lugaresDibujados = useRef(new Map<string, LugarDibujado>());
-  const serviciosDibujados = useRef(new Map<string, ServicioDibujado>());
+  const capaServicios = useRef<CapaDeServicios | null>(null);
+  const listaServicios = useRef<ServicioConAnillo[]>([]);
   const limitesAnillos = useRef<Leaflet.LatLngBounds | null>(null);
   const radiosAjustados = useRef<string | null>(null);
   const capasDibujadas = useRef(new Map<string, Leaflet.GeoJSON>());
@@ -180,6 +184,11 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
       crearPanes(L, m);
       grupos.current = { lugares: L.layerGroup().addTo(m), anillos: L.layerGroup().addTo(m), servicios: L.layerGroup().addTo(m), avisos: L.layerGroup().addTo(m), respuesta: L.layerGroup().addTo(m), viaje: L.layerGroup().addTo(m) };
       m.on('click', (e: Leaflet.LeafletMouseEvent) => alElegir.current(e.latlng.lat, e.latlng.lng, 'mapa', null));
+      // Los servicios se agrupan según el zoom y solo se dibuja lo que está a la vista: al acercar, alejar, mover o cambiar el tamaño del mapa se vuelve a repartir.
+      const repintar = () => capaServicios.current?.pintar(m.getZoom(), m.getBounds().pad(VISTA_EXTRA));
+      m.on('zoomend', repintar);
+      m.on('moveend', repintar);
+      m.on('resize', repintar);
       // Cuadros (ventanas emergentes): al abrirse con el teclado o con un clic, el foco entra al primer botón o enlace; al cerrarse, vuelve a donde estaba.
       m.on('popupopen', (e: Leaflet.PopupEvent) => {
         const cuadroNuevo = e.popup;
@@ -251,7 +260,9 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
       cuadroAbierto.current = null;
       marcasAviso.current.clear();
       lugaresDibujados.current.clear();
-      serviciosDibujados.current.clear();
+      capaServicios.current?.vaciar();
+      capaServicios.current = null;
+      listaServicios.current = [];
       limitesAnillos.current = null;
       radiosAjustados.current = null;
       mapa.current?.remove();
@@ -506,38 +517,75 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     radiosAjustados.current = clave;
   }, [punto, radios, ocultos, listo, ajustar]);
 
-  // Los servicios de los anillos: un marcador por servicio, con la forma y la letra de su grupo.
+  // Un cúmulo de servicios se abre acercando el mapa a lo que junta (el encuadre siempre es instantáneo, como el resto de la aplicación): al acercar, la cuadrícula
+  // de agrupación se hace más fina y se parte. Con los miembros casi encimados el zoom llega al máximo, donde nada se agrupa.
+  const abrirCumulo = useCallback((c: Cumulo<ServicioConAnillo>) => {
+    const L = leaflet.current;
+    const m = mapa.current;
+    if (!L || !m) return;
+    const antes = m.getZoom();
+    const limites = L.latLngBounds(c.miembros.map((s) => [s.lat, s.lon] as [number, number]));
+    m.fitBounds(limites, { padding: [48, 48], maxZoom: 19, ...SIN_ANIMACION });
+    if (m.getZoom() <= antes) m.setView(limites.getCenter(), Math.min(19, antes + 1), SIN_ANIMACION);
+  }, []);
+
+  // Los servicios de los anillos: los que están cerca unos de otros se juntan en un cúmulo con su número (si hay muchos; con un grupo elegido y pocos servicios, todos sueltos),
+  // y cada uno suelto lleva la forma y la letra de su grupo. Quedan a la vista del DOM: `data-servicios` (los que entran en el mapa), `data-marcadores` (marcas dibujadas
+  // ahora, entre cúmulos y servicios sueltos) y `data-cumulos`.
   useEffect(() => {
     const L = leaflet.current;
     const g = grupos.current?.servicios;
-    if (!listo || !L || !g) return;
-    g.clearLayers();
-    serviciosDibujados.current = new Map();
+    const m = mapa.current;
+    if (!listo || !L || !g || !m) return;
+    capaServicios.current?.vaciar();
+    capaServicios.current = null;
+    listaServicios.current = [];
+    const c = contenedor.current;
     if (!entorno || !punto) {
-      contenedor.current?.setAttribute('data-servicios', '');
+      for (const a of ['data-servicios', 'data-marcadores', 'data-cumulos']) c?.setAttribute(a, '');
       return;
     }
     const lista = serviciosParaMapa(entorno.servicios, entorno.radios, { grupo: grupoServicios, ocultos });
-    const describir = (s: (typeof lista)[number]) => ({
+    const describir = (s: ServicioConAnillo) => ({
       titulo: etiquetaDeServicio(s),
       lineas: [`${etiquetaDeGrupo(s.grupo)} · a ${textoDeDistancia(s.distanciaM)} del punto`, textoDeAnillo(s.anillo, entorno.radios), fuenteDeEntorno(entorno.fuentes, s.fuenteId)],
     });
-    serviciosDibujados.current = dibujarServicios(L, g, lista, describir, (id) => alResaltar.current(id), (id) => alServicio.current(id));
-    contenedor.current?.setAttribute('data-servicios', String(lista.length));
-  }, [entorno, punto, grupoServicios, ocultos, listo]);
+    const capa = crearCapaDeServicios(L, g, {
+      describir,
+      alResaltar: (id) => alResaltar.current(id),
+      alElegir: (id) => alServicio.current(id),
+      alAbrirCumulo: abrirCumulo,
+      alPintar: (cuenta) => {
+        c?.setAttribute('data-marcadores', String(cuenta.marcas));
+        c?.setAttribute('data-cumulos', String(cuenta.cumulos));
+      },
+    });
+    listaServicios.current = lista;
+    capaServicios.current = capa;
+    capa.establecer(lista);
+    capa.pintar(m.getZoom(), m.getBounds().pad(VISTA_EXTRA));
+    c?.setAttribute('data-servicios', String(lista.length));
+  }, [entorno, punto, grupoServicios, ocultos, listo, abrirCumulo]);
 
-  // El servicio resaltado o elegido se ve más grande y con contorno (también en el tablero: es el mismo identificador).
+  // El servicio resaltado o elegido se ve más grande y con contorno (también en el tablero: es el mismo identificador); si está dentro de un cúmulo, se resalta el cúmulo.
   useEffect(() => {
-    for (const [id, d] of serviciosDibujados.current) d.marcador.getElement()?.classList.toggle('ent-activo', id === servicioResaltado || id === servicioElegido);
+    capaServicios.current?.resaltar(new Set([servicioResaltado, servicioElegido].filter((x): x is string => Boolean(x))));
   }, [servicioResaltado, servicioElegido, entorno, grupoServicios, ocultos, listo]);
 
-  // Desde la fila del tablero: el servicio elegido entra en la vista y abre su cuadro (sin quitarle el foco a la fila).
+  // Desde la fila del tablero: el servicio elegido entra en la vista, se acerca el mapa lo justo para que deje de estar dentro de un cúmulo y abre su cuadro (sin quitarle
+  // el foco a la fila).
   useEffect(() => {
-    const d = servicioElegido ? serviciosDibujados.current.get(servicioElegido) : null;
     const m = mapa.current;
-    if (!d || !m) return;
-    if (!m.getBounds().contains(d.marcador.getLatLng())) m.panTo(d.marcador.getLatLng(), SIN_ANIMACION);
-    conFoco(false, () => d.marcador.openPopup());
+    const L = leaflet.current;
+    const s = servicioElegido ? listaServicios.current.find((x) => x.id === servicioElegido) : null;
+    if (!s || !m || !L) return;
+    const destino = L.latLng(s.lat, s.lon);
+    const z = zoomParaSeparar(listaServicios.current, s.id, m.getZoom());
+    if (z > m.getZoom()) m.setView(destino, z, SIN_ANIMACION);
+    else if (!m.getBounds().contains(destino)) m.panTo(destino, SIN_ANIMACION);
+    capaServicios.current?.pintar(m.getZoom(), m.getBounds().pad(VISTA_EXTRA));
+    const marca = capaServicios.current?.marcador(s.id);
+    if (marca) conFoco(false, () => marca.openPopup());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [servicioElegido]);
 

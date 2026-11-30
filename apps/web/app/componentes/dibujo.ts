@@ -397,41 +397,6 @@ export function iconoDeServicio(L: L, grupo: GrupoServicio, tamano = 26): Leafle
   return L.divIcon({ className: 'ent-servicio', html: span, iconSize: [area, area], iconAnchor: [area / 2, area / 2], popupAnchor: [0, -tamano / 2] });
 }
 
-export interface ServicioDibujado {
-  marcador: Leaflet.Marker;
-  servicio: ServicioConAnillo;
-}
-
-/**
- * Los servicios de los anillos, un marcador por servicio con la forma de su grupo. Pasar el ratón por un marcador lo resalta también en el tablero (`alResaltar`) y tocarlo
- * lo elige (`alElegir`). Los marcadores no entran en el orden del teclado (serían cientos): la lista de servicios del tablero es la vía con teclado a los mismos elementos.
- */
-export function dibujarServicios(
-  L: L,
-  grupo: Leaflet.LayerGroup,
-  servicios: readonly ServicioConAnillo[],
-  describir: (s: ServicioConAnillo) => { titulo: string; lineas: string[] },
-  alResaltar: (id: string | null) => void,
-  alElegir: (id: string) => void,
-): Map<string, ServicioDibujado> {
-  const dibujados = new Map<string, ServicioDibujado>();
-  for (const s of servicios) {
-    const d = describir(s);
-    const marcador = L.marker([s.lat, s.lon], { icon: iconoDeServicio(L, s.grupo, servicios.length > 120 ? 20 : 26), title: d.titulo, keyboard: false, pane: 'puntos' })
-      .bindPopup(() => cuadro(d.titulo, d.lineas))
-      .on('mouseover', () => alResaltar(s.id))
-      .on('mouseout', () => alResaltar(null))
-      .on('click', () => alElegir(s.id))
-      .addTo(grupo);
-    const el = marcador.getElement();
-    el?.setAttribute('data-servicio', s.id);
-    el?.setAttribute('data-grupo', s.grupo);
-    el?.setAttribute('aria-hidden', 'true');
-    dibujados.set(s.id, { marcador, servicio: s });
-  }
-  return dibujados;
-}
-
 /** El nombre de un grupo para el título de un marcador. */
 export const etiquetaDeServicio = (s: ServicioConAnillo): string => `${etiquetaDeGrupo(s.grupo)}: ${s.nombre ?? 'sin nombre'}`;
 
