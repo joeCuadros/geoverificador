@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { AvisoRecolectado } from '@geoverificador/dominio/avisos';
 import { ingerirCorrida } from '@geoverificador/datos/avisos';
 import { laBase } from '../lib/base.ts';
+import { olvidarPesos } from '../lib/pesos.ts';
 import { POST as agentePOST } from '../app/api/agente/route.ts';
 import { GET as estadoGET } from '../app/api/agente/estado/route.ts';
 
@@ -157,5 +158,72 @@ describe('GET /api/agente/estado', () => {
     delete process.env.AVISOS_PUBLICAR;
     const j = await (await estado()).json();
     expect(j.cobertura).toMatchObject({ publicacionActiva: false, vigentes: 0, distritos: [] });
+  });
+});
+
+describe('POST /api/agente: los anillos de servicio (ADR 0009)', () => {
+  const PLAZA = { lat: -16.39883, lon: -71.53697, etiqueta: 'Plaza de Armas' };
+  afterEach(() => {
+    delete process.env.SEMAFORO_PESOS;
+    olvidarPesos();
+  });
+
+  it('«muéstrame a 2 km» con un punto elegido mide el punto: la respuesta trae los anillos, los servicios para dibujar y el semáforo en el texto', async () => {
+    const j = await (await agente({ mensaje: 'muéstrame a 2 km', punto: PLAZA })).json();
+    expect(j.tipo).toBe('info');
+    expect(j.estado.anillos).toEqual([2000]);
+    expect(j.mapa.anillos).toEqual([2000]);
+    expect(j.mapa.entorno.punto).toEqual({ lat: -16.39883, lon: -71.53697 });
+    expect(j.mapa.entorno.servicios.length).toBeGreaterThan(0);
+    expect(j.mapa.entorno.servicios[0]).toEqual({ id: expect.any(String), grupo: expect.any(String), nombre: expect.anything(), lat: expect.any(Number), lon: expect.any(Number), distanciaM: expect.any(Number) });
+    expect(j.mapa.entorno.total).toBeGreaterThanOrEqual(j.mapa.entorno.servicios.length);
+    expect(j.texto).toMatch(/sem[aá]foro/i);
+    expect(j.texto).toMatch(/convenci[oó]n/i);
+  });
+
+  it('el estado que devuelve la ruta recuerda los anillos entre turnos y «vuelve a lo normal» los restablece', async () => {
+    const t1 = await (await agente({ mensaje: 'anillos de 1 y 2 km' })).json();
+    expect(t1.estado.anillos).toEqual([1000, 2000]);
+    expect(t1.mapa.anillos).toEqual([1000, 2000]);
+    expect(t1.mapa.entorno).toBeNull();
+    const t2 = await (await agente({ mensaje: 'hola', estado: t1.estado })).json();
+    expect(t2.estado.anillos).toEqual([1000, 2000]);
+    expect(t2.mapa.anillos).toEqual([1000, 2000]);
+    const t3 = await (await agente({ mensaje: 'vuelve a lo normal', estado: t2.estado, punto: PLAZA })).json();
+    expect(t3.estado.anillos).toBeUndefined();
+    expect(t3.mapa.anillos).toEqual([1000, 1500]);
+    expect(t3.mapa.entorno.punto.lat).toBe(-16.39883);
+  });
+
+  it('una búsqueda de avisos conserva los anillos y no mide ningún punto', async () => {
+    const t1 = await (await agente({ mensaje: 'solo 500 m' })).json();
+    const t2 = await (await agente({ mensaje: 'quiero un aprtamente en Yanahuara', estado: t1.estado })).json();
+    expect(t2.tipo).toBe('resultado');
+    expect(t2.estado.anillos).toEqual([500]);
+    expect(t2.mapa.anillos).toEqual([500]);
+    expect(t2.mapa.entorno).toBeNull();
+  });
+
+  it('un estado manipulado con anillos fuera de los límites se acota y uno mal formado se descarta', async () => {
+    const acotado = await (await agente({ mensaje: 'hola', estado: { consulta: null, pendiente: null, anillos: [20, 9000] } })).json();
+    expect(acotado.estado.anillos).toEqual([100, 5000]);
+    const malo = await (await agente({ mensaje: 'hola', estado: { consulta: null, pendiente: null, anillos: 'mucho' } })).json();
+    expect(malo.estado.anillos).toBeUndefined();
+    expect(malo.mapa.anillos).toEqual([1000, 1500]);
+  });
+
+  it('el ajuste de la interfaz fija los anillos y repite la medición del punto', async () => {
+    const j = await (await agente({ mensaje: 'anillos', ajuste: { accion: 'poner_anillos', radios: [3000, 800] }, punto: PLAZA })).json();
+    expect(j.estado.anillos).toEqual([800, 3000]);
+    expect(j.mapa.anillos).toEqual([800, 3000]);
+    expect(j.mapa.entorno).not.toBeNull();
+  });
+
+  it('el semáforo usa los pesos de SEMAFORO_PESOS', async () => {
+    process.env.SEMAFORO_PESOS = '{"umbrales":{"verde":100,"ambar":99.9}}';
+    olvidarPesos();
+    const j = await (await agente({ mensaje: 'muéstrame a 1 km', punto: PLAZA })).json();
+    expect(j.texto).toMatch(/Global: [\d,]+ % \((verde|ámbar|rojo)\)/);
+    expect(j.texto).not.toMatch(/Global: 100 % \(verde\)/);
   });
 });

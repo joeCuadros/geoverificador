@@ -1,14 +1,16 @@
 import { CRITERIOS } from '@geoverificador/agente/criterios';
+import { ANILLOS_POR_OMISION } from '@geoverificador/dominio/anillos';
 import { describe, expect, it } from 'vitest';
-import { mapaDeRespuesta } from '../lib/mapa-respuesta.ts';
+import { MAXIMO_SERVICIOS_EN_MAPA, mapaDeRespuesta } from '../lib/mapa-respuesta.ts';
 
+const VACIO = { lugares: [], sectores: [], pideViaje: false, anillos: [...ANILLOS_POR_OMISION], entorno: null };
 const avisos = (entrada: Record<string, unknown>) => ({ nombre: 'buscar_avisos', entrada, salida: {} });
 const consulta = (criterios: { id: string }[]) => ({ criterios }) as any;
 
 describe('mapaDeRespuesta', () => {
   it('sin herramientas no dibuja nada', () => {
-    expect(mapaDeRespuesta([], consulta([]))).toEqual({ lugares: [], sectores: [], pideViaje: false });
-    expect(mapaDeRespuesta([], null)).toEqual({ lugares: [], sectores: [], pideViaje: false });
+    expect(mapaDeRespuesta([], consulta([]))).toEqual(VACIO);
+    expect(mapaDeRespuesta([], null)).toEqual(VACIO);
   });
 
   it('el lugar de trabajo que el asistente ubicó se dibuja con su nombre y su rol, y se pide el viaje', () => {
@@ -80,6 +82,62 @@ describe('mapaDeRespuesta', () => {
 
   it('ignora las herramientas que no tienen nada que dibujar', () => {
     const m = mapaDeRespuesta([{ nombre: 'explicar_fuente', entrada: {}, salida: { fuentes: [] } }, { nombre: 'geocodificar_lugar', entrada: {}, salida: { candidatos: [] } }], consulta([]));
-    expect(m).toEqual({ lugares: [], sectores: [], pideViaje: false });
+    expect(m).toEqual(VACIO);
+  });
+
+  describe('los anillos de servicio (ADR 0009)', () => {
+    const servicio = (n: number, extra: Record<string, unknown> = {}) => ({ id: `lugar:${n}`, categoria: 'salud', grupo: 'salud', nombre: `Posta ${n}`, lat: -16.4 + n / 10000, lon: -71.53, distanciaM: n * 10, fuenteId: 'renipress', ...extra });
+    const entorno = (radios: number[], servicios: unknown[]) => ({ nombre: 'entorno_por_anillos', entrada: { lat: -16.4, lon: -71.53, radios }, salida: { punto: { lat: -16.4, lon: -71.53 }, radios, servicios, metricas: {}, semaforo: {} } });
+
+    it('sin nada que decir trae los anillos por omisión (1 km y 1,5 km) y ningún entorno', () => {
+      const m = mapaDeRespuesta([], null);
+      expect(m.anillos).toEqual([1000, 1500]);
+      expect(m.entorno).toBeNull();
+    });
+
+    it('los anillos que la persona pidió y quedaron en el estado se dibujan aunque este turno no mida nada', () => {
+      expect(mapaDeRespuesta([], null, [500]).anillos).toEqual([500]);
+      expect(mapaDeRespuesta([], null, []).anillos).toEqual([1000, 1500]);
+      expect(mapaDeRespuesta([], null, undefined).anillos).toEqual([1000, 1500]);
+    });
+
+    it('lo que midió la herramienta manda: sus radios y los servicios con su grupo y su distancia, sin copiar lo que no se dibuja', () => {
+      const m = mapaDeRespuesta([entorno([2000], [servicio(1), servicio(2)])], null, [500]);
+      expect(m.anillos).toEqual([2000]);
+      expect(m.entorno).toEqual({
+        punto: { lat: -16.4, lon: -71.53 },
+        total: 2,
+        servicios: [
+          { id: 'lugar:1', grupo: 'salud', nombre: 'Posta 1', lat: -16.4 + 1 / 10000, lon: -71.53, distanciaM: 10 },
+          { id: 'lugar:2', grupo: 'salud', nombre: 'Posta 2', lat: -16.4 + 2 / 10000, lon: -71.53, distanciaM: 20 },
+        ],
+      });
+    });
+
+    it('con muchos servicios dibuja los más cercanos hasta un tope y dice cuántos había', () => {
+      const muchos = Array.from({ length: 450 }, (_, i) => servicio(i + 1));
+      const m = mapaDeRespuesta([entorno([1000, 1500], muchos)], null);
+      expect(m.entorno!.total).toBe(450);
+      expect(m.entorno!.servicios).toHaveLength(MAXIMO_SERVICIOS_EN_MAPA);
+      expect(m.entorno!.servicios[0].id).toBe('lugar:1');
+    });
+
+    it('si se midió más de una vez en el turno vale la última', () => {
+      const m = mapaDeRespuesta([entorno([500], [servicio(1)]), entorno([2000], [servicio(2), servicio(3)])], null);
+      expect(m.anillos).toEqual([2000]);
+      expect(m.entorno!.total).toBe(2);
+    });
+
+    it('descarta servicios sin coordenadas válidas y un punto que no está en Arequipa', () => {
+      const m = mapaDeRespuesta([entorno([1000], [servicio(1), servicio(2, { lat: NaN }), servicio(3, { lon: null })])], null);
+      expect(m.entorno!.servicios.map((s) => s.id)).toEqual(['lugar:1']);
+      const fuera = mapaDeRespuesta([{ nombre: 'entorno_por_anillos', entrada: {}, salida: { punto: { lat: 40, lon: -3 }, radios: [1000], servicios: [servicio(1)] } }], null);
+      expect(fuera.entorno).toBeNull();
+    });
+
+    it('unos radios que no son una lista de metros válida no se dibujan: se usan los del estado', () => {
+      const m = mapaDeRespuesta([{ nombre: 'entorno_por_anillos', entrada: {}, salida: { punto: { lat: -16.4, lon: -71.53 }, radios: ['x', -5], servicios: [] } }], null, [700]);
+      expect(m.anillos).toEqual([700]);
+    });
   });
 });

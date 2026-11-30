@@ -3,6 +3,7 @@ import { proveedorDesdeEntorno } from '@geoverificador/agente/gemini';
 import { laBase, publicar } from '../../../lib/base.ts';
 import { clienteDe, crearLimitador } from '../../../lib/limite.ts';
 import { mapaDeRespuesta } from '../../../lib/mapa-respuesta.ts';
+import { losPesos } from '../../../lib/pesos.ts';
 
 export const runtime = 'nodejs';
 const MAX_MENSAJE = 600;
@@ -26,6 +27,10 @@ function leerPunto(v: unknown): { lat: number; lon: number; etiqueta: string | n
  * Salida: lo de siempre (`texto`, `tipo`, `estado`, `avisos`, `mapa`) más datos estructurados para dibujar la conversación sin leer texto: `titular`, `entendido`
  * (lo que se entendió, con cómo quitar o cambiar cada dato), `correcciones`, `sugerencias` (respuestas rápidas), `resultados` (tarjetas), `ficha`, `comparacion`,
  * `cobertura` y `modo` («reglas» o «modelo»: el modelo de lenguaje solo se usa si el servidor tiene GEMINI_API_KEY).
+ *
+ * Anillos de servicio (ADR 0009): la persona los cambia hablando («muéstrame a 2 km», «anillos de 1 y 2 km», «vuelve a lo normal») o con un ajuste
+ * (`poner_anillos`, `anillos_omision`). Quedan en `estado.anillos` (ausente: los de por omisión) y `mapa.anillos` trae los que hay que dibujar; si el turno midió
+ * un punto, `mapa.entorno` trae los servicios cercanos. Con un `punto` en la petición, cambiar los anillos vuelve a medirlo.
  */
 export async function POST(req: Request) {
   if (!permitido(clienteDe(req))) return Response.json({ error: 'Llegaste al límite de consultas por hora. Intenta más tarde.' }, { status: 429 });
@@ -34,7 +39,7 @@ export async function POST(req: Request) {
   const mensaje = typeof cuerpo?.mensaje === 'string' ? cuerpo.mensaje.trim().slice(0, MAX_MENSAJE) : '';
   if (!mensaje) return Response.json({ error: 'Escribe tu consulta.' }, { status: 400 });
   try {
-    const r = await responder(mensaje, cuerpo?.estado ?? ESTADO_INICIAL, { base: await laBase(), hoy: new Date().toISOString().slice(0, 10), publicar: publicar() }, proveedorDesdeEntorno(process.env), { ajuste: cuerpo?.ajuste, punto: leerPunto(cuerpo?.punto) });
+    const r = await responder(mensaje, cuerpo?.estado ?? ESTADO_INICIAL, { base: await laBase(), hoy: new Date().toISOString().slice(0, 10), publicar: publicar(), pesos: losPesos() }, proveedorDesdeEntorno(process.env), { ajuste: cuerpo?.ajuste, punto: leerPunto(cuerpo?.punto) });
     // Además de lo que ya devolvía, el precio y el distrito (el cuadro de cada marcador) y `mapa`: los lugares y sectores que la respuesta ubicó, para dibujarlos.
     return Response.json({
       texto: r.texto,
@@ -42,7 +47,7 @@ export async function POST(req: Request) {
       tipo: r.tipo,
       estado: r.estado,
       avisos: r.avisos.map((a) => ({ id: a.id, titulo: a.titulo, url: a.url, lat: a.lat, lon: a.lon, cumplidos: a.cumplidos, pedidos: a.pedidos, precio: a.precio, moneda: a.moneda, distrito: a.distrito })),
-      mapa: mapaDeRespuesta(r.herramientas, r.consulta),
+      mapa: mapaDeRespuesta(r.herramientas, r.consulta, r.estado.anillos),
       modo: r.modo,
       entendido: r.entendido,
       correcciones: r.correcciones,

@@ -1,3 +1,4 @@
+import { ANILLOS_POR_OMISION } from '@geoverificador/dominio/anillos';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { ReporteDePunto } from '../../lib/reporte.ts';
 
@@ -25,7 +26,7 @@ export interface DatosDeViaje {
 
 export type EstadoViaje = { tipo: 'ninguno' } | { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'listo'; avisoId: number; datos: DatosDeViaje };
 
-export const MAPA_VACIO: MapaDeRespuesta = { lugares: [], sectores: [], pideViaje: false };
+export const MAPA_VACIO: MapaDeRespuesta = { lugares: [], sectores: [], pideViaje: false, anillos: [...ANILLOS_POR_OMISION], entorno: null };
 
 /** Un color tomado de los datos solo se usa si tiene forma de color hexadecimal. */
 export const colorSeguro = (c: unknown, alternativa: string): string => (typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : alternativa);

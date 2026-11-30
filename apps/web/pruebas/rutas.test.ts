@@ -219,6 +219,6 @@ describe('GET /api/viaje y el mapa de la respuesta del agente', () => {
   it('sin lugares que dibujar, mapa viene vacío', async () => {
     process.env.AVISOS_PUBLICAR = 'todas';
     const j = await (await agente({ mensaje: 'un departamento en Yanahuara hasta 450 mil soles' })).json();
-    expect(j.mapa).toEqual({ lugares: [], sectores: [], pideViaje: false });
+    expect(j.mapa).toEqual({ lugares: [], sectores: [], pideViaje: false, anillos: [1000, 1500], entorno: null });
   });
 });

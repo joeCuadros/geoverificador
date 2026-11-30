@@ -261,5 +261,32 @@ test('POST /api/agente: la respuesta trae el trabajo que ubicó y pide el viaje;
   expect(con.mapa.lugares).toEqual([expect.objectContaining({ rol: 'trabajo', nombre: 'Parque Industrial' })]);
   expect(con.mapa.pideViaje).toBe(true);
   const sin = await (await request.post('/api/agente', { data: { mensaje: 'un departamento en Yanahuara hasta 450 mil soles' } })).json();
-  expect(sin.mapa).toEqual({ lugares: [], sectores: [], pideViaje: false });
+  expect(sin.mapa).toEqual({ lugares: [], sectores: [], pideViaje: false, anillos: [1000, 1500], entorno: null });
+});
+
+test.describe('GET /api/entorno (anillos de servicio y semáforo, ADR 0009)', () => {
+  test('con la aplicación compilada devuelve los conteos por anillo, el semáforo con sus pesos y las fuentes', async ({ request }) => {
+    const r = await request.get('/api/entorno?lat=-16.39883&lon=-71.53697');
+    expect(r.status()).toBe(200);
+    const j = await r.json();
+    expect(j.radios).toEqual([1000, 1500]);
+    expect(j.metricas.anillos).toHaveLength(2);
+    expect(j.servicios.length).toBe(j.metricas.anillos[1].total);
+    expect(['verde', 'ambar', 'rojo']).toContain(j.semaforo.global.nivel);
+    expect(j.pesos.nota).toMatch(/convención/i);
+    expect(Object.keys(j.fuentes).length).toBeGreaterThan(0);
+  });
+
+  test('los radios se cambian por la consulta y los que no son metros dan 400', async ({ request }) => {
+    expect((await (await request.get('/api/entorno?lat=-16.39883&lon=-71.53697&radios=500,2000')).json()).radios).toEqual([500, 2000]);
+    expect((await request.get('/api/entorno?lat=-16.39883&lon=-71.53697&radios=xx')).status()).toBe(400);
+  });
+
+  test('el agente cambia los anillos al hablar y la respuesta trae los que hay que dibujar', async ({ request }) => {
+    const j = await (await request.post('/api/agente', { data: { mensaje: 'muéstrame a 2 km', punto: { lat: -16.39883, lon: -71.53697 } } })).json();
+    expect(j.estado.anillos).toEqual([2000]);
+    expect(j.mapa.anillos).toEqual([2000]);
+    expect(j.mapa.entorno.servicios.length).toBeGreaterThan(0);
+    expect(j.texto).toMatch(/convención/i);
+  });
 });
