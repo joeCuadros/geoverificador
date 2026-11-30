@@ -19,6 +19,8 @@ import {
   filasDeGrupos,
   filasDePeligros,
   filasDePesos,
+  esIdDePeligro,
+  peligrosParaMapa,
   filtrarServicios,
   mismosRadios,
   ocultosVigentes,
@@ -44,7 +46,7 @@ const SERVICIOS: ServicioCercano[] = [
   servicio('lugar:9', 'comida', 300),
 ];
 const PELIGROS: PeligroCercano[] = [
-  { clase: 'cauce', tipo: null, nivel: null, nombre: 'Quebrada Mudo', distanciaM: 700, fuenteId: 'oficial' },
+  { clase: 'cauce', tipo: null, nivel: null, nombre: 'Quebrada Mudo', distanciaM: 700, fuenteId: 'oficial', lat: -16.4012, lon: -71.5301 },
   { clase: 'volcanico', tipo: null, nivel: 'moderado', nombre: null, distanciaM: 0, fuenteId: 'oficial' },
 ];
 
@@ -228,6 +230,37 @@ describe('peligros y pesos', () => {
     expect(filas[1].nombre).toBe('Quebrada Mudo');
     expect(filas[1].distancia).toBe('700 m');
     expect(filas[1].fuente).toMatch(/MINSA RENIPRESS/);
+  });
+
+  it('cada peligro lleva un identificador por su lugar en la lista (el mismo del marcador del mapa) y dice si tiene un punto que dibujar', () => {
+    const e = entornoDe(SERVICIOS, PELIGROS);
+    const filas = filasDePeligros(e.peligros, e.radios, e.fuentes);
+    expect(filas.map((f) => f.id)).toEqual(['peligro:0', 'peligro:1']);
+    expect(filas.every((f) => esIdDePeligro(f.id))).toBe(true);
+    expect(esIdDePeligro('lugar:3')).toBe(false);
+    // El volcánico cubre el punto (0 m) y no trae coordenadas: no se dibuja. El cauce sí.
+    expect(filas[0]).toMatchObject({ enMapa: false, lat: null, lon: null, anilloIndice: 0 });
+    expect(filas[1]).toMatchObject({ enMapa: true, lat: -16.4012, lon: -71.5301, anilloIndice: 0, etiquetaCorta: 'Cauce' });
+  });
+
+  it('en el mapa se dibujan solo los peligros con coordenadas, con los mismos identificadores que la lista, y uno de un anillo oculto no se dibuja', () => {
+    const lejano: PeligroCercano = { clase: 'geologico', tipo: 'deslizamiento', nivel: null, nombre: null, distanciaM: 1300, fuenteId: 'oficial', lat: -16.41, lon: -71.52 };
+    const e = entornoDe(SERVICIOS, [...PELIGROS, lejano]);
+    const filas = filasDePeligros(e.peligros, e.radios, e.fuentes);
+    const todos = peligrosParaMapa(e.peligros, e.radios, e.fuentes, []);
+    expect(todos.map((p) => p.id)).toEqual(['peligro:1', 'peligro:2']);
+    expect(todos.map((p) => p.id)).toEqual(filas.filter((f) => f.enMapa).map((f) => f.id));
+    expect(todos[1]).toMatchObject({ etiqueta: 'Peligro geológico', etiquetaCorta: 'Geológico', lat: -16.41, lon: -71.52, anilloIndice: 1 });
+    // Ocultar el anillo exterior (1,5 km) quita el peligro que cae en su franja y deja el del anillo interior.
+    expect(peligrosParaMapa(e.peligros, e.radios, e.fuentes, [1500]).map((p) => p.id)).toEqual(['peligro:1']);
+    expect(peligrosParaMapa(e.peligros, e.radios, e.fuentes, [1000, 1500])).toEqual([]);
+  });
+
+  it('un peligro sin coordenadas válidas no se dibuja aunque traiga una de las dos', () => {
+    const media: PeligroCercano = { clase: 'cauce', tipo: null, nivel: null, nombre: null, distanciaM: 300, fuenteId: 'oficial', lat: -16.4 };
+    const e = entornoDe(SERVICIOS, [media]);
+    expect(peligrosParaMapa(e.peligros, e.radios, e.fuentes, [])).toEqual([]);
+    expect(filasDePeligros(e.peligros, e.radios, e.fuentes)[0].enMapa).toBe(false);
   });
 
   it('lista los pesos con los que se calculó, por grupo y por anillo', () => {

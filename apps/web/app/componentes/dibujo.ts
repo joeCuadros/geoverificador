@@ -4,7 +4,7 @@ import { etiquetaDeRadio, radioValido } from '../../lib/radio.ts';
 import type { LugarDeFicha } from '../../lib/reporte.ts';
 import type { LugarDeRespuesta, SectorDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
-import { ESTILO_DE_GRUPO, textoDeRadio, trazoDeForma, type ServicioConAnillo } from '../../lib/tablero.ts';
+import { ESTILO_DE_GRUPO, textoDeRadio, trazoDeForma, type PeligroParaMapa, type ServicioConAnillo } from '../../lib/tablero.ts';
 import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import { colorSeguro, type DatosDeViaje } from './tipos.ts';
 
@@ -395,6 +395,70 @@ export function iconoDeServicio(L: L, grupo: GrupoServicio, tamano = 26): Leafle
   span.append(svg);
   const area = areaDeToque(tamano);
   return L.divIcon({ className: 'ent-servicio', html: span, iconSize: [area, area], iconAnchor: [area / 2, area / 2], popupAnchor: [0, -tamano / 2] });
+}
+
+/** El contorno del marcador de un peligro: un octágono (como una señal de alto), que ningún grupo de servicio usa. */
+const TRAZO_DE_PELIGRO = 'M8 2h8l6 6v8l-6 6H8l-6-6V8z';
+const COLOR_DE_PELIGRO = '#111827';
+
+/**
+ * El marcador de un peligro: un octágono oscuro con un signo de exclamación y, debajo, su rótulo escrito («Cauce», «Geológico»). Se distingue de los servicios por su
+ * forma y por su palabra, no por el color. Como el de un servicio, el contorno de resalte solo se ve cuando está activo (`ent-activo`), y entonces también crece.
+ */
+export function iconoDePeligro(L: L, etiquetaCorta: string, tamano = 30): Leaflet.DivIcon {
+  const span = document.createElement('span');
+  span.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(NS_SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('focusable', 'false');
+  const halo = document.createElementNS(NS_SVG, 'path');
+  halo.setAttribute('d', TRAZO_DE_PELIGRO);
+  halo.setAttribute('class', 'halo');
+  const figura = document.createElementNS(NS_SVG, 'path');
+  figura.setAttribute('d', TRAZO_DE_PELIGRO);
+  figura.setAttribute('class', 'figura');
+  figura.setAttribute('fill', COLOR_DE_PELIGRO);
+  const signo = document.createElementNS(NS_SVG, 'text');
+  signo.setAttribute('x', '12');
+  signo.setAttribute('y', '17');
+  signo.setAttribute('text-anchor', 'middle');
+  signo.setAttribute('fill', colorDeTexto(COLOR_DE_PELIGRO));
+  signo.textContent = '!';
+  svg.append(halo, figura, signo);
+  span.append(svg);
+  const rotulo = document.createElement('span');
+  rotulo.className = 'ent-peligro-rotulo';
+  rotulo.setAttribute('aria-hidden', 'true');
+  rotulo.textContent = etiquetaCorta;
+  const caja = document.createElement('span');
+  caja.append(span, rotulo);
+  const area = areaDeToque(tamano);
+  return L.divIcon({ className: 'ent-peligro', html: caja, iconSize: [area, area], iconAnchor: [area / 2, area / 2], popupAnchor: [0, -tamano / 2] });
+}
+
+/**
+ * Los peligros cercanos como marcadores, uno por peligro que tiene un punto que señalar (el de su geometría más cercano al punto elegido). Pasar el ratón lo resalta
+ * también en la lista del tablero (`alResaltar`) y tocarlo lo elige (`alElegir`); el cuadro dice qué es, a qué distancia, en qué anillo y de qué fuente sale, y que es
+ * contexto de riesgo. No entran en el orden del teclado: la lista de peligros del tablero es la vía con teclado a los mismos elementos.
+ */
+export function dibujarPeligros(L: L, grupo: Leaflet.LayerGroup, peligros: readonly PeligroParaMapa[], alResaltar: (id: string | null) => void, alElegir: (id: string) => void): Map<string, Leaflet.Marker> {
+  const dibujados = new Map<string, Leaflet.Marker>();
+  for (const p of peligros) {
+    const titulo = `${p.etiqueta}${p.nombre ? `: ${p.nombre}` : ''}`;
+    const lineas = [p.nivel ? `Nivel ${p.nivel}` : null, `A ${p.distancia} del punto (el punto más cercano de su área)`, p.anillo, p.fuente, 'Es contexto de riesgo tomado de los datos, no una evaluación de peligro.'];
+    const marcador = L.marker([p.lat, p.lon], { icon: iconoDePeligro(L, p.etiquetaCorta), title: titulo, keyboard: false, pane: 'ficha' })
+      .bindPopup(() => cuadro(titulo, lineas))
+      .on('mouseover', () => alResaltar(p.id))
+      .on('mouseout', () => alResaltar(null))
+      .on('click', () => alElegir(p.id))
+      .addTo(grupo);
+    const el = marcador.getElement();
+    el?.setAttribute('data-peligro', p.id);
+    el?.setAttribute('data-clase', p.clase);
+    el?.setAttribute('aria-hidden', 'true');
+    dibujados.set(p.id, marcador);
+  }
+  return dibujados;
 }
 
 /** El nombre de un grupo para el título de un marcador. */

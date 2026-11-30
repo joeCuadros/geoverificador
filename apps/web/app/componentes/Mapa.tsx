@@ -10,7 +10,7 @@ import type { Marcador } from '../../lib/marcadores.ts';
 import type { LugarDeFicha, ReporteDePunto } from '../../lib/reporte.ts';
 import type { Cumulo } from '../../lib/agrupar.ts';
 import { zoomParaSeparar } from '../../lib/agrupar.ts';
-import { serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno, type ServicioConAnillo } from '../../lib/tablero.ts';
+import { esIdDePeligro, peligrosParaMapa, serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno, type ServicioConAnillo } from '../../lib/tablero.ts';
 import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import {
   PANE_DE_CAPA,
@@ -22,6 +22,7 @@ import {
   cuadro,
   dibujarAnillos,
   dibujarLugares,
+  dibujarPeligros,
   dibujarRespuesta,
   dibujarViaje,
   elementosCercanos,
@@ -95,12 +96,13 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
   const contenedor = useRef<HTMLDivElement>(null);
   const mapa = useRef<Leaflet.Map | null>(null);
   const leaflet = useRef<typeof Leaflet | null>(null);
-  const grupos = useRef<Record<'avisos' | 'lugares' | 'respuesta' | 'viaje' | 'anillos' | 'servicios', Leaflet.LayerGroup> | null>(null);
+  const grupos = useRef<Record<'avisos' | 'lugares' | 'respuesta' | 'viaje' | 'anillos' | 'servicios' | 'peligros', Leaflet.LayerGroup> | null>(null);
   const marcaPunto = useRef<Leaflet.Marker | null>(null);
   const marcasAviso = useRef(new Map<number, Leaflet.Marker>());
   const lugaresDibujados = useRef(new Map<string, LugarDibujado>());
   const capaServicios = useRef<CapaDeServicios | null>(null);
   const listaServicios = useRef<ServicioConAnillo[]>([]);
+  const peligrosDibujados = useRef(new Map<string, Leaflet.Marker>());
   const limitesAnillos = useRef<Leaflet.LatLngBounds | null>(null);
   const radiosAjustados = useRef<string | null>(null);
   const capasDibujadas = useRef(new Map<string, Leaflet.GeoJSON>());
@@ -182,7 +184,7 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
         .addTo(m);
       L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(m);
       crearPanes(L, m);
-      grupos.current = { lugares: L.layerGroup().addTo(m), anillos: L.layerGroup().addTo(m), servicios: L.layerGroup().addTo(m), avisos: L.layerGroup().addTo(m), respuesta: L.layerGroup().addTo(m), viaje: L.layerGroup().addTo(m) };
+      grupos.current = { lugares: L.layerGroup().addTo(m), anillos: L.layerGroup().addTo(m), servicios: L.layerGroup().addTo(m), peligros: L.layerGroup().addTo(m), avisos: L.layerGroup().addTo(m), respuesta: L.layerGroup().addTo(m), viaje: L.layerGroup().addTo(m) };
       m.on('click', (e: Leaflet.LeafletMouseEvent) => alElegir.current(e.latlng.lat, e.latlng.lng, 'mapa', null));
       // Los servicios se agrupan según el zoom y solo se dibuja lo que está a la vista: al acercar, alejar, mover o cambiar el tamaño del mapa se vuelve a repartir.
       const repintar = () => capaServicios.current?.pintar(m.getZoom(), m.getBounds().pad(VISTA_EXTRA));
@@ -263,6 +265,7 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
       capaServicios.current?.vaciar();
       capaServicios.current = null;
       listaServicios.current = [];
+      peligrosDibujados.current.clear();
       limitesAnillos.current = null;
       radiosAjustados.current = null;
       mapa.current?.remove();
@@ -567,18 +570,46 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     c?.setAttribute('data-servicios', String(lista.length));
   }, [entorno, punto, grupoServicios, ocultos, listo, abrirCumulo]);
 
-  // El servicio resaltado o elegido se ve más grande y con contorno (también en el tablero: es el mismo identificador); si está dentro de un cúmulo, se resalta el cúmulo.
+  // Los peligros cercanos: un marcador por peligro que tiene un punto que señalar (octágono con «!» y su rótulo: «Cauce», «Geológico»…). Un peligro que cubre el punto
+  // mismo (la zona volcánica) no tiene marcador. Quedan a la vista del DOM en `data-peligros` (cuántos se dibujan).
   useEffect(() => {
-    capaServicios.current?.resaltar(new Set([servicioResaltado, servicioElegido].filter((x): x is string => Boolean(x))));
+    const L = leaflet.current;
+    const g = grupos.current?.peligros;
+    if (!listo || !L || !g) return;
+    g.clearLayers();
+    peligrosDibujados.current = new Map();
+    if (!entorno || !punto) {
+      contenedor.current?.setAttribute('data-peligros', '');
+      return;
+    }
+    const lista = peligrosParaMapa(entorno.peligros, entorno.radios, entorno.fuentes, ocultos);
+    peligrosDibujados.current = dibujarPeligros(L, g, lista, (id) => alResaltar.current(id), (id) => alServicio.current(id));
+    contenedor.current?.setAttribute('data-peligros', String(lista.length));
+  }, [entorno, punto, ocultos, listo]);
+
+  // El servicio o el peligro resaltado o elegido se ve más grande y con contorno (también en el tablero: es el mismo identificador); si un servicio está dentro de un
+  // cúmulo, se resalta el cúmulo.
+  useEffect(() => {
+    const activos = new Set([servicioResaltado, servicioElegido].filter((x): x is string => Boolean(x)));
+    capaServicios.current?.resaltar(activos);
+    for (const [id, marca] of peligrosDibujados.current) marca.getElement()?.classList.toggle('ent-activo', activos.has(id));
   }, [servicioResaltado, servicioElegido, entorno, grupoServicios, ocultos, listo]);
 
   // Desde la fila del tablero: el servicio elegido entra en la vista, se acerca el mapa lo justo para que deje de estar dentro de un cúmulo y abre su cuadro (sin quitarle
-  // el foco a la fila).
+  // el foco a la fila). Un peligro elegido solo se centra, si hace falta, y abre su cuadro.
   useEffect(() => {
     const m = mapa.current;
     const L = leaflet.current;
-    const s = servicioElegido ? listaServicios.current.find((x) => x.id === servicioElegido) : null;
-    if (!s || !m || !L) return;
+    if (!servicioElegido || !m || !L) return;
+    if (esIdDePeligro(servicioElegido)) {
+      const marca = peligrosDibujados.current.get(servicioElegido);
+      if (!marca) return;
+      if (!m.getBounds().contains(marca.getLatLng())) m.panTo(marca.getLatLng(), SIN_ANIMACION);
+      conFoco(false, () => marca.openPopup());
+      return;
+    }
+    const s = listaServicios.current.find((x) => x.id === servicioElegido);
+    if (!s) return;
     const destino = L.latLng(s.lat, s.lon);
     const z = zoomParaSeparar(listaServicios.current, s.id, m.getZoom());
     if (z > m.getZoom()) m.setView(destino, z, SIN_ANIMACION);

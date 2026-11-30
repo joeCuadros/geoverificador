@@ -4,7 +4,7 @@ import type { GrupoServicio } from '@geoverificador/dominio/categorias-servicio'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
-import { alternarAvisoAComparar, alternarOculto, anillosDeRespuesta, MAX_COMPARAR, ocultosVigentes, type AvisoAComparar } from '../../lib/tablero.ts';
+import { alternarAvisoAComparar, alternarOculto, anillosDeRespuesta, esIdDePeligro, MAX_COMPARAR, ocultosVigentes, type AvisoAComparar } from '../../lib/tablero.ts';
 import { Buscador } from './Buscador.tsx';
 import { Chat } from './Chat.tsx';
 import { CompararAvisos } from './CompararAvisos.tsx';
@@ -30,6 +30,7 @@ function focoPerdido(): boolean {
 const MENSAJE_FICHA = 'Se abrió la pestaña «Ficha del punto».';
 const MENSAJE_ASISTENTE = 'Se abrió la pestaña «Asistente»: el aviso quedó resaltado.';
 const MENSAJE_SERVICIO = 'Se abrió la pestaña «Ficha del punto»: el servicio quedó resaltado en la lista.';
+const MENSAJE_PELIGRO = 'Se abrió la pestaña «Ficha del punto»: el peligro quedó resaltado en la lista.';
 
 /**
  * El espacio de trabajo: el mapa y, junto a él, el asistente y la ficha del punto elegido, que se influyen entre sí:
@@ -142,7 +143,7 @@ export function Aplicacion() {
   const elegirServicio = useCallback(
     (id: string) => {
       setServicioElegido((actual) => (actual === id ? null : id));
-      mostrar('ficha', MENSAJE_SERVICIO);
+      mostrar('ficha', esIdDePeligro(id) ? MENSAJE_PELIGRO : MENSAJE_SERVICIO);
     },
     [mostrar],
   );

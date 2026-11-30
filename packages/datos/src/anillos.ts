@@ -81,12 +81,21 @@ export async function serviciosEnRadio(base: Base, punto: Punto, radioM: number)
 }
 
 /**
- * Peligros del punto (volcánico que lo contiene; cauces y peligros geológicos a `radioM` o menos), reducidos a lo que necesita el indicador.
+ * Peligros del punto (volcánico que lo contiene; cauces y peligros geológicos a `radioM` o menos), reducidos a lo que necesita el indicador y a un punto donde dibujarlos.
  * Es `peligrosDe` con el radio del anillo exterior: no se repite su lógica ni se miden distancias de otra manera.
  */
 export async function peligrosEnRadio(base: Base, punto: Punto, radioM: number): Promise<PeligroCercano[]> {
   validarPunto(punto);
   validarRadio(radioM);
   const peligros = await peligrosDe(base, punto, { radioM });
-  return peligros.map((x) => ({ clase: x.clase, tipo: x.tipo, nivel: x.nivel, nombre: x.nombre, distanciaM: x.distanciaM, fuenteId: x.fuenteId }));
+  return peligros.map((x) => ({
+    clase: x.clase,
+    tipo: x.tipo,
+    nivel: x.nivel,
+    nombre: x.nombre,
+    distanciaM: x.distanciaM,
+    fuenteId: x.fuenteId,
+    // Dónde dibujarlo: el punto más cercano de su geometría, que calcula PostGIS (ST_ClosestPoint). Solo se agrega cuando existe.
+    ...(x.puntoCercano ? { lat: x.puntoCercano.lat, lon: x.puntoCercano.lon } : {}),
+  }));
 }

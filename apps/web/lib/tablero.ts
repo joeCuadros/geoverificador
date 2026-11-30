@@ -186,30 +186,77 @@ const ETIQUETA_DE_PELIGRO: Record<string, string> = {
   denuncia: 'Denuncia ciudadana',
 };
 
+/** El rótulo corto que acompaña al marcador de un peligro en el mapa (el nombre completo va en su cuadro y en la lista). */
+const ETIQUETA_CORTA_DE_PELIGRO: Record<string, string> = {
+  volcanico: 'Volcánico',
+  cauce: 'Cauce',
+  geologico: 'Geológico',
+  sismo: 'Sismo',
+  denuncia: 'Denuncia',
+};
+
+/** Los peligros comparten con los servicios el estado de «resaltado» y «elegido» (un solo identificador de texto): los suyos empiezan con `peligro:`. */
+export const esIdDePeligro = (id: string): boolean => id.startsWith('peligro:');
+
 export interface FilaDePeligro {
   clave: string;
+  /** `peligro:N`, con N el lugar en la lista (del más cercano al más lejano): es el identificador del marcador del mapa. */
+  id: string;
+  clase: string;
   etiqueta: string;
+  etiquetaCorta: string;
   /** Nivel del peligro volcánico (alto, moderado, bajo); null en las demás clases. */
   nivel: string | null;
   nombre: string | null;
   distancia: string;
   anillo: string;
+  /** Índice del anillo en cuya franja cae; -1 si queda fuera de todos. */
+  anilloIndice: number;
   fuente: string;
+  /** Dónde dibujarlo (el punto de su geometría más cercano al punto elegido); null si no tiene (el punto está dentro del área). */
+  lat: number | null;
+  lon: number | null;
+  /** ¿Tiene marcador en el mapa? */
+  enMapa: boolean;
 }
+
+const coordenadaValida = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
 /** Los peligros cercanos, del más cercano al más lejano, con su distancia, su anillo y su fuente. Es contexto de riesgo, no una evaluación. */
 export function filasDePeligros(peligros: readonly PeligroCercano[], radios: readonly number[], fuentes: Record<string, FuenteDeEntorno>): FilaDePeligro[] {
   return [...peligros]
     .sort((a, b) => a.distanciaM - b.distanciaM || a.clase.localeCompare(b.clase))
-    .map((p, i) => ({
-      clave: `${p.clase}-${i}`,
-      etiqueta: ETIQUETA_DE_PELIGRO[p.clase] ?? p.clase,
-      nivel: p.nivel,
-      nombre: p.nombre,
-      distancia: p.distanciaM === 0 ? 'El punto está dentro del área' : textoDeDistancia(p.distanciaM),
-      anillo: textoDeAnillo(asignarAnillo(p.distanciaM, radios), radios),
-      fuente: textoDeFuente(fuentes, p.fuenteId),
-    }));
+    .map((p, i) => {
+      const enMapa = coordenadaValida(p.lat) && coordenadaValida(p.lon);
+      const anilloIndice = asignarAnillo(p.distanciaM, radios);
+      return {
+        clave: `${p.clase}-${i}`,
+        id: `peligro:${i}`,
+        clase: p.clase,
+        etiqueta: ETIQUETA_DE_PELIGRO[p.clase] ?? p.clase,
+        etiquetaCorta: ETIQUETA_CORTA_DE_PELIGRO[p.clase] ?? p.clase,
+        nivel: p.nivel,
+        nombre: p.nombre,
+        distancia: p.distanciaM === 0 ? 'El punto está dentro del área' : textoDeDistancia(p.distanciaM),
+        anillo: textoDeAnillo(anilloIndice, radios),
+        anilloIndice,
+        fuente: textoDeFuente(fuentes, p.fuenteId),
+        lat: enMapa ? (p.lat as number) : null,
+        lon: enMapa ? (p.lon as number) : null,
+        enMapa,
+      };
+    });
+}
+
+/** Un peligro que se dibuja en el mapa: lo de su fila más sus coordenadas, ya comprobadas. */
+export type PeligroParaMapa = FilaDePeligro & { lat: number; lon: number };
+
+/**
+ * Los peligros que se dibujan en el mapa: los que tienen un punto que señalar y cuyo anillo no está oculto (igual que los servicios de su franja). Llevan el mismo
+ * identificador y el mismo orden que la lista, así la fila y el marcador se corresponden.
+ */
+export function peligrosParaMapa(peligros: readonly PeligroCercano[], radios: readonly number[], fuentes: Record<string, FuenteDeEntorno>, ocultos: readonly number[]): PeligroParaMapa[] {
+  return filasDePeligros(peligros, radios, fuentes).filter((f): f is PeligroParaMapa => f.enMapa && !(f.anilloIndice >= 0 && ocultos.includes(radios[f.anilloIndice])));
 }
 
 export interface FilaDePeso {

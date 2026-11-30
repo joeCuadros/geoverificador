@@ -121,6 +121,26 @@ describe('consultas espaciales base', () => {
     expect(lejos.length).toBeGreaterThan(p.filter((x) => x.clase === 'cauce').length);
     expect(lejos.map((x) => x.distanciaM)).toEqual([...lejos.map((x) => x.distanciaM)].sort((a, b) => a - b));
   });
+  it('cada peligro fuera del punto trae el punto más cercano de su geometría, que cae sobre ella y a la distancia que se dijo', async () => {
+    const todos = await peligrosDe(base, PLAZA, { radioM: 20000, clases: ['cauce', 'geologico'] });
+    const lejanos = todos.filter((x) => x.distanciaM > 0);
+    expect(lejanos.length).toBeGreaterThan(0);
+    for (const x of lejanos) {
+      expect(x.puntoCercano, `${x.clase} ${x.nombre}`).not.toBeNull();
+      const { lat, lon } = x.puntoCercano!;
+      // Sobre la geometría (a menos de 2 m: PostGIS mide en grados y el núcleo en metros)…
+      const g = x.geometria;
+      const sobre = g.type === 'Point' ? Calculos.haversine(lat, lon, g.coordinates[1], g.coordinates[0]) : /LineString/.test(g.type) ? Calculos.distanciaAGeometriaLineaM(lat, lon, g) : Calculos.distanciaAGeometriaM(lat, lon, g);
+      expect(sobre, `${x.clase} ${x.nombre}`).toBeLessThan(2);
+      // …y a la distancia del peligro (el más cercano de PostGIS, plano, puede diferir un poco del geodésico).
+      const d = Calculos.haversine(PLAZA.lat, PLAZA.lon, lat, lon);
+      expect(Math.abs(d - x.distanciaM)).toBeLessThanOrEqual(Math.max(5, x.distanciaM * 0.1));
+    }
+  });
+  it('si el punto está dentro del área (peligro volcánico, a 0 m) no hay punto cercano que dibujar', async () => {
+    const dentro = (await peligrosDe(base, PLAZA, { radioM: 20000 })).filter((x) => x.distanciaM === 0);
+    for (const x of dentro) expect(x.puntoCercano).toBeNull();
+  });
   it('concesión eléctrica: la Plaza de Armas está dentro de una', async () => {
     expect((await concesionesDe(base, PLAZA, 'electrica')).length).toBeGreaterThan(0);
   });

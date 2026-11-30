@@ -132,6 +132,11 @@ export interface PeligroDePunto {
   fuenteId: string;
   /** Geometría del cauce o del peligro geológico (para dibujarlo); null en la zona volcánica, cuyo polígono es enorme y no se repite. */
   geometria: any | null;
+  /**
+   * El punto de la geometría más cercano al punto consultado (un lugar representativo donde dibujar el peligro en el mapa). Null si el punto está dentro del área
+   * (distancia 0: el peligro cubre el lugar mismo y no hay un sitio que señalar).
+   */
+  puntoCercano: { lat: number; lon: number } | null;
 }
 
 /**
@@ -141,7 +146,8 @@ export interface PeligroDePunto {
 export async function peligrosDe(base: Base, p: Punto, { radioM = 500, clases = ['volcanico', 'cauce', 'geologico'] }: { radioM?: number; clases?: string[] } = {}): Promise<PeligroDePunto[]> {
   validarPunto(p);
   const filas = await base.consulta(
-    `SELECT g.clase, g.tipo, g.nivel, g.nombre, g.props, a.fuente_id, GeometryType(g.geom) AS forma, ST_AsGeoJSON(g.geom, 15)::jsonb AS geometry
+    `SELECT g.clase, g.tipo, g.nivel, g.nombre, g.props, a.fuente_id, GeometryType(g.geom) AS forma, ST_AsGeoJSON(g.geom, 15)::jsonb AS geometry,
+            ST_Y(ST_ClosestPoint(g.geom, ${PT})) AS cerca_lat, ST_X(ST_ClosestPoint(g.geom, ${PT})) AS cerca_lon
      FROM peligro g JOIN archivo_dato a ON a.ruta = g.archivo
      WHERE g.clase = ANY ($3::text[])
        AND CASE WHEN g.clase = 'volcanico' THEN ST_Covers(g.geom, ${PT}) ELSE ST_DWithin(g.geom::geography, ${PT}::geography, $4) END
@@ -152,7 +158,8 @@ export async function peligrosDe(base: Base, p: Punto, { radioM = 500, clases = 
     .map((f) => {
       const g = f.geometry;
       const distanciaM = g.type === 'Point' ? Calculos.haversine(p.lat, p.lon, g.coordinates[1], g.coordinates[0]) : /LineString/.test(g.type) ? Calculos.distanciaAGeometriaLineaM(p.lat, p.lon, g) : Calculos.distanciaAGeometriaM(p.lat, p.lon, g);
-      return { clase: f.clase, tipo: f.tipo, nivel: f.nivel, nombre: f.nombre, props: f.props, distanciaM, fuenteId: f.fuente_id, geometria: f.clase === 'volcanico' ? null : g };
+      const puntoCercano = distanciaM > 0 && Number.isFinite(f.cerca_lat) && Number.isFinite(f.cerca_lon) ? { lat: f.cerca_lat, lon: f.cerca_lon } : null;
+      return { clase: f.clase, tipo: f.tipo, nivel: f.nivel, nombre: f.nombre, props: f.props, distanciaM, fuenteId: f.fuente_id, geometria: f.clase === 'volcanico' ? null : g, puntoCercano };
     })
     .filter((x) => x.clase === 'volcanico' || x.distanciaM <= radioM)
     .sort((a, b) => a.distanciaM - b.distanciaM);

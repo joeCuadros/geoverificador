@@ -6,7 +6,6 @@ import {
   ajustarRadios,
   anuncioDeEntorno,
   filasDeGrupos,
-  filasDePeligros,
   mismosRadios,
   serviciosParaMapa,
   textoDePorcentaje,
@@ -14,6 +13,7 @@ import {
 } from '../../lib/tablero.ts';
 import '../tablero.css';
 import { EstadoChip } from './FichaPartes.tsx';
+import { ListaPeligros } from './ListaPeligros.tsx';
 import { ListaServicios } from './ListaServicios.tsx';
 import { SemaforoIndicador } from './SemaforoIndicador.tsx';
 import { BarraDeNivel, BarrasPorAnillo, IconoGrupo, InsigniaDeNivel } from './TableroPartes.tsx';
@@ -132,7 +132,6 @@ export function TableroEntorno(p: PropsTablero) {
   const { entorno, radios, ocultos, grupo, onGrupo } = p;
   const datos = entorno.datos;
   const filas = useMemo(() => (datos ? filasDeGrupos(datos) : []), [datos]);
-  const peligros = useMemo(() => (datos ? filasDePeligros(datos.peligros, datos.radios, datos.fuentes) : []), [datos]);
   const [anuncio, setAnuncio] = useState('');
   const idGrupos = useId();
 
@@ -236,25 +235,15 @@ export function TableroEntorno(p: PropsTablero) {
           <div className="t-peligros" data-testid="peligros">
             <h4>Peligros cercanos</h4>
             <p className="t-ayuda">Es contexto de riesgo tomado de los datos, no una evaluación de peligro. Los más cercanos restan puntos al semáforo, con un tope.</p>
-            {peligros.length === 0 ? (
-              <p className="f-prosa">No hay peligros registrados en los datos dentro de {textoDeRadio(datos.radios[datos.radios.length - 1])}.</p>
-            ) : (
-              <ul className="t-lista-peligros">
-                {peligros.map((x) => (
-                  <li key={x.clave} className="t-peligro" data-clase={x.clave.split('-')[0]}>
-                    <span className="t-peligro-cab">
-                      <strong>{x.etiqueta}</strong>
-                      {x.nivel && <span className="t-peligro-nivel">nivel {x.nivel}</span>}
-                    </span>
-                    {x.nombre && <span className="t-peligro-nombre">{x.nombre}</span>}
-                    <span className="t-peligro-dist">
-                      {x.distancia} · {x.anillo}
-                    </span>
-                    <span className="f-fuente">{x.fuente}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ListaPeligros
+              peligros={datos.peligros}
+              radios={datos.radios}
+              fuentes={datos.fuentes}
+              peligroResaltado={p.servicioResaltado}
+              peligroElegido={p.servicioElegido}
+              onResaltar={p.onResaltarServicio}
+              onElegir={p.onServicio}
+            />
           </div>
 
           <details className="f-mas t-fuentes">

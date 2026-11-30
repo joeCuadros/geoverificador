@@ -53,6 +53,12 @@ export interface PeligroCercano {
   nombre: string | null;
   distanciaM: number;
   fuenteId?: string;
+  /**
+   * Un lugar representativo del peligro para dibujarlo en el mapa: el punto de su geometría más cercano al punto consultado. Ausente cuando el punto está dentro del
+   * área (distancia 0) o cuando el dato no trae geometría. Es solo para ubicarlo; no entra en ningún cálculo.
+   */
+  lat?: number;
+  lon?: number;
 }
 
 const aNumero = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN);

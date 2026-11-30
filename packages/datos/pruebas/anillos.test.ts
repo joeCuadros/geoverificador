@@ -109,7 +109,25 @@ describe('peligrosEnRadio', () => {
   it('son los de peligrosDe con el radio del anillo exterior', async () => {
     const a = await peligrosEnRadio(base, PLAZA, 1500);
     const b = await peligrosDe(base, PLAZA, { radioM: 1500 });
-    expect(a).toEqual(b.map((x) => ({ clase: x.clase, nivel: x.nivel, tipo: x.tipo, nombre: x.nombre, distanciaM: x.distanciaM, fuenteId: x.fuenteId })));
+    expect(a).toEqual(b.map((x) => ({ clase: x.clase, nivel: x.nivel, tipo: x.tipo, nombre: x.nombre, distanciaM: x.distanciaM, fuenteId: x.fuenteId, ...(x.puntoCercano ? { lat: x.puntoCercano.lat, lon: x.puntoCercano.lon } : {}) })));
+  });
+  it('cada peligro fuera del punto trae las coordenadas de su punto más cercano (para dibujarlo); el que contiene al punto, no', async () => {
+    // Un punto a unos 90 m de un cauce de la base: así hay al menos un peligro fuera del punto, sin depender de dónde caiga la Plaza.
+    const cauce = (await base.consulta("SELECT ST_Y(ST_PointOnSurface(geom)) AS lat, ST_X(ST_PointOnSurface(geom)) AS lon FROM peligro WHERE clase = 'cauce' ORDER BY archivo, orden LIMIT 1"))[0];
+    const cerca = { lat: cauce.lat, lon: cauce.lon + 0.0009 };
+    const a = await peligrosEnRadio(base, cerca, 500);
+    expect(a.some((x) => x.clase === 'cauce' && x.distanciaM > 0)).toBe(true);
+    for (const x of a) {
+      if (x.distanciaM > 0) {
+        expect(typeof x.lat, `${x.clase} ${x.nombre}`).toBe('number');
+        expect(typeof x.lon).toBe('number');
+        // El punto cercano está donde se dijo: a esa distancia del punto elegido.
+        expect(Math.abs(Calculos.haversine(cerca.lat, cerca.lon, x.lat!, x.lon!) - x.distanciaM)).toBeLessThanOrEqual(Math.max(5, x.distanciaM * 0.1));
+      } else {
+        expect(x.lat).toBeUndefined();
+        expect(x.lon).toBeUndefined();
+      }
+    }
   });
   it('rechaza un radio que no es válido', async () => {
     await expect(peligrosEnRadio(base, PLAZA, -5)).rejects.toThrow(RangeError);

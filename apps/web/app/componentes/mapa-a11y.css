@@ -66,6 +66,21 @@
 .leaflet-marker-icon.ent-servicio.ent-activo span { transform: scale(1.45); outline: 0; }
 .leaflet-marker-icon.ent-servicio.ent-activo .halo { opacity: 1; }
 
+/* Peligros cercanos: un octágono oscuro con «!» y su rótulo escrito debajo («Cauce», «Geológico»…). La forma y la palabra lo distinguen de los servicios; no depende del color.
+   El contorno de resalte y el tamaño mayor marcan el peligro activo (el del ratón, el foco o el elegido). */
+.mapa-lienzo .mapa .leaflet-marker-icon.ent-peligro { display: flex; align-items: center; justify-content: center; overflow: visible; }
+.leaflet-marker-icon.ent-peligro > span:first-child { display: block; width: 30px; height: 30px; transition: transform .12s ease-out; }
+.leaflet-marker-icon.ent-peligro svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .55)); }
+.leaflet-marker-icon.ent-peligro .figura { stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
+.leaflet-marker-icon.ent-peligro text { font: 800 15px var(--sans); pointer-events: none; }
+.leaflet-marker-icon.ent-peligro .halo { fill: none; stroke: var(--tinta-mapa); stroke-width: 6; stroke-linejoin: round; opacity: 0; }
+.leaflet-marker-icon.ent-peligro .ent-peligro-rotulo { position: absolute; left: 50%; top: calc(50% + 18px); transform: translateX(-50%); padding: 0 6px; border: 1.5px solid #111827; border-radius: 999px; background: #fff; color: #111827; font: 700 .72rem/1.35 var(--sans); white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); pointer-events: none; }
+.leaflet-marker-icon.ent-peligro.ent-activo { z-index: 1000 !important; }
+.leaflet-marker-icon.ent-peligro.ent-activo > span:first-child { transform: scale(1.35); outline: 0; }
+.leaflet-marker-icon.ent-peligro.ent-activo .halo { opacity: 1; }
+.leaflet-marker-icon.ent-peligro.ent-activo .ent-peligro-rotulo { outline: 0; transform: translateX(-50%); }
+@media (prefers-reduced-motion: reduce) { .leaflet-marker-icon.ent-peligro > span:first-child { transition: none; } }
+
 /* Cúmulos de servicios: un círculo de tinta con el número (no tiene la forma de ningún grupo, así que no se confunde con un servicio) y un doble aro blanco y de tinta.
    Más servicios, más grande (36, 42 o 48 px); el cúmulo que contiene al servicio activo se agranda y toma el contorno de resalte, como un servicio suelto. */
 .mapa-lienzo .mapa .leaflet-marker-icon.ent-cumulo { display: flex; align-items: center; justify-content: center; cursor: zoom-in; }

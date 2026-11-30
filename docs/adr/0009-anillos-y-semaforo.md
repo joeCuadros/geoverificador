@@ -66,6 +66,12 @@ Se agrega un **indicador por anillos**, separado del resto de la ficha, con esta
   porcentaje y conteos por anillo), la lista de servicios con su distancia, su anillo y su fuente, y los peligros cercanos. Los grupos con peso 0 dicen que no suman ni restan.
 - **Anillos en el mapa**: se dibujan alrededor del punto elegido, distintos por su trazo y su rótulo; la persona elige cuáles ver, cambia sus radios (100 a 5 000 m, hasta tres) o
   los restablece, y también puede pedirlos hablando («muéstrame a 2 km»): la pantalla y el asistente comparten los mismos radios.
+- **Servicios agrupados**: en una zona densa (la Plaza de Armas trae más de mil servicios dentro de 1,5 km) los marcadores se juntan en cúmulos con su número (`apps/web/lib/agrupar.ts`:
+  cuadrícula en píxeles de pantalla, sin dependencias) y se parten al acercar el mapa o al tocarlos. Con un grupo elegido solo se dibujan los de ese grupo, sueltos si son pocos. La lista
+  del tablero sigue siendo la vía con teclado: elegir allí un servicio acerca el mapa hasta verlo suelto y abre su cuadro.
+- **Peligros en el mapa**: cada peligro que no cubre el punto se dibuja en el punto de su geometría más cercano al punto elegido (`ST_ClosestPoint` en `packages/datos/src/consultas.ts`; llega como
+  `lat` y `lon` opcionales de `PeligroCercano`), con un octágono, un «!» y su rótulo escrito («Cauce», «Geológico»): la forma y la palabra lo distinguen de los servicios. Un peligro que cubre el
+  punto mismo (la zona volcánica) no tiene un lugar que marcar y se lee solo en la lista. Es contexto de riesgo, no una evaluación.
 - **Comparar avisos** (`CompararAvisos.tsx`): de dos a tres avisos lado a lado, con los mismos anillos. **No nombra un ganador ni ordena**: las columnas siguen el orden en que se
   agregaron y la tabla lo dice (regla 4).
 
