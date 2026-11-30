@@ -8,6 +8,10 @@ export interface PuntoElegido {
   /** Cómo se eligió: un clic en el mapa, una búsqueda, un aviso o el centro del mapa. */
   origen: 'mapa' | 'busqueda' | 'aviso' | 'centro';
   etiqueta: string | null;
+  /** El aviso de la lista del asistente del que viene el punto (su entorno se pide por ese aviso). */
+  avisoId?: number;
+  /** El punto no es del aviso (no trae coordenadas): es el punto representativo de su distrito y todo lo que se muestre de él debe decirlo. */
+  aproximado?: { distrito: string } | null;
 }
 
 export type EstadoFicha = { tipo: 'vacio' } | { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'listo'; reporte: ReporteDePunto };

@@ -30,8 +30,8 @@
 /* Prosa: renglones de hasta 65 caracteres y sin viudas */
 .f-prosa { max-width: var(--medida); line-height: 1.55; text-wrap: pretty; }
 
-/* Cabecera: qué punto es, su recuento y de cuándo es la ficha. Deja libre la esquina del botón de cerrar (Aplicacion.tsx). */
-.f-cabecera { display: grid; gap: 6px; padding-right: 48px; }
+/* Cabecera: qué punto es, su recuento y de cuándo es la ficha. */
+.f-cabecera { display: grid; gap: 6px; }
 .f-cabecera h2 { display: grid; gap: 2px; font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; }
 .f-cabecera h2:focus-visible { outline-offset: 4px; border-radius: var(--radius-sm); }
 .f-sobretitulo { font: 700 .75rem/1.3 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--tinta); }
@@ -178,3 +178,7 @@ button.f-item-boton[aria-pressed='true'] { background: var(--tinta-soft); box-sh
   .f-conteo-item { color: #000 !important; }
   .medidor-relleno, .medidor-marca { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* La ubicación aproximada (el aviso no trae coordenadas): una nota con borde discontinuo y el color del aviso referencial; la misma en la ficha y en el tablero. */
+.f-aproximada { display: flex; align-items: flex-start; gap: 8px; max-width: var(--medida, 65ch); padding: 8px 12px; border: 1px dashed var(--amb-line); border-radius: var(--radius-sm); background: var(--amb-bg); color: var(--amb-text); font-size: .9rem; font-weight: 600; line-height: 1.45; }
+.f-aproximada .icono { flex: none; margin-top: 3px; }

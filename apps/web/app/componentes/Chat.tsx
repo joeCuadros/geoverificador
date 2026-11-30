@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
-import { aMarcadores, type Marcador } from '../../lib/marcadores.ts';
+import { aMarcadores, type AvisoApi, type Marcador } from '../../lib/marcadores.ts';
+import { textoUbicacionAproximada } from '../../lib/ubicacion-aviso.ts';
 import { estadoConAnillos, type AvisoAComparar } from '../../lib/tablero.ts';
 import { Comparacion, Entendido, FichaDelPunto, Narracion, Pensando, Resultados, Sugerencias } from './ChatPartes.tsx';
 import { coordenadasTexto } from './chat-formato.ts';
@@ -88,14 +89,15 @@ const errorDelServidor = (estado: number, mensaje: unknown): string => {
 
 interface Props {
   /** Una búsqueda trajo sus avisos con ubicación y lo que ubicó (trabajo, sectores): el mapa los dibuja. */
-  onResultado: (marcadores: Marcador[], mapa: MapaDeRespuesta) => void;
+  onResultado: (marcadores: Marcador[], mapa: MapaDeRespuesta, avisos: AvisoApi[]) => void;
   /** El aviso resaltado: el que tiene su viaje dibujado y su marcador grande. */
   activo: number | null;
   viaje: EstadoViaje;
   /** El punto elegido en el mapa: el asistente puede decir qué hay ahí. */
   punto: PuntoElegido | null;
   onEnfocar: (m: Marcador) => void;
-  onVerFicha: (m: Marcador) => void;
+  /** La acción principal de una tarjeta: ver la ficha y el entorno de ese aviso (o, sin coordenadas, el aproximado de su distrito). Lleva la lista de la búsqueda para ir al anterior y al siguiente. */
+  onVerEntorno: (aviso: AvisoApi, lista: AvisoApi[], boton: HTMLElement) => void;
   /** Los anillos de servicio que la persona tiene en pantalla (ADR 0009): se mandan con cada mensaje, así lo que cambió con los controles también vale al hablar. */
   anillos: readonly number[];
   /** Una respuesta que no es una búsqueda (la de «muéstrame a 2 km», por ejemplo) trae lo que hay que dibujar en el mapa sin tocar los avisos. */
@@ -115,7 +117,7 @@ interface Props {
  * Lectores de pantalla: el registro de la conversación NO es una región viva (si lo fuera, leería de nuevo todas las tarjetas de cada respuesta). Lo que se anuncia es
  * una sola vez el titular de la respuesta, por una única región `status` que existe siempre; el foco pasa a la burbuja cuando la respuesta viene de un botón.
  */
-export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha, anillos, onMapa, comparados = [], onComparar }: Props) {
+export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerEntorno, anillos, onMapa, comparados = [], onComparar }: Props) {
   const [turnos, setTurnos] = useState<TurnoChat[]>([{ id: 0, quien: 'agente', texto: BIENVENIDA }]);
   const [cargando, setCargando] = useState(false);
   const [agente, setAgente] = useState<EstadoDelAgente | null>(null);
@@ -236,7 +238,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha,
         }
         const ubicados = aMarcadores(Array.isArray(resp.avisos) ? resp.avisos : []);
         // Una búsqueda (con o sin resultados) reemplaza los marcadores; un saludo, una pregunta o una ficha no los tocan.
-        if (resp.tipo === 'resultado' || resp.tipo === 'vacio') onResultado(ubicados, resp.mapa ?? MAPA_VACIO);
+        if (resp.tipo === 'resultado' || resp.tipo === 'vacio') onResultado(ubicados, resp.mapa ?? MAPA_VACIO, Array.isArray(resp.avisos) ? resp.avisos : []);
         else if (resp.mapa) onMapa?.(resp.mapa);
         llegada.current = Date.now();
         setTurnos((t) => [...t, { id: siguiente.current++, quien: 'agente', texto: titular, r: resp, ubicados }]);
@@ -319,7 +321,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha,
                 )}
                 {t.r?.comparacion && <Comparacion c={t.r.comparacion} />}
                 {t.r?.ficha && <FichaDelPunto f={t.r.ficha} vivo={vivo} />}
-                {t.r?.resultados && <Resultados r={t.r.resultados} ubicados={t.ubicados ?? []} activo={activo} vivo={vivo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} comparados={comparados} onComparar={onComparar} />}
+                {t.r?.resultados && <Resultados r={t.r.resultados} avisos={t.r.avisos ?? []} ubicados={t.ubicados ?? []} activo={activo} vivo={vivo} onEnfocar={onEnfocar} onVerEntorno={onVerEntorno} comparados={comparados} onComparar={onComparar} />}
                 {t.r?.modo === 'modelo' && <p className="burbuja-modelo">La frase de apertura la redactó un modelo de lenguaje y se comprobó contra los datos; los avisos, cifras y fuentes salen de las herramientas.</p>}
                 {vivo && t.r && <Entendido chips={t.r.entendido ?? []} deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
                 {vivo && t.r && <Sugerencias lista={t.r.sugerencias ?? []} titulo="Respuestas rápidas" deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
@@ -343,14 +345,24 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha,
           <div className="punto-elegido">
             <p>
               <IconoMapa />
-              <span>
-                <strong>Punto elegido en el mapa:</strong> {punto.etiqueta ? `${punto.etiqueta} · ` : ''}
-                {coordenadasTexto(punto.lat, punto.lon)}
-              </span>
+              {punto.aproximado ? (
+                <span>
+                  <strong>{textoUbicacionAproximada(punto.aproximado.distrito)}</strong>
+                  {punto.etiqueta ? ` · ${punto.etiqueta}` : ''}
+                </span>
+              ) : (
+                <span>
+                  <strong>Punto elegido en el mapa:</strong> {punto.etiqueta ? `${punto.etiqueta} · ` : ''}
+                  {coordenadasTexto(punto.lat, punto.lon)}
+                </span>
+              )}
             </p>
-            <button type="button" className="boton-secundario" disabled={cargando} onClick={() => void enviar({ mensaje: '¿Qué hay en el punto que elegí?', ajuste: { accion: 'punto' } })}>
-              ¿Qué hay aquí?
-            </button>
+            {/* «¿Qué hay aquí?» habla de un punto exacto; el centro de un distrito no es el lugar del aviso. */}
+            {!punto.aproximado && (
+              <button type="button" className="boton-secundario" disabled={cargando} onClick={() => void enviar({ mensaje: '¿Qué hay en el punto que elegí?', ajuste: { accion: 'punto' } })}>
+                ¿Qué hay aquí?
+              </button>
+            )}
           </div>
         )}
         <form className="mensaje-form" onSubmit={(f) => void alEnviar(f)}>

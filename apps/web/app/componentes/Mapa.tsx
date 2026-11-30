@@ -7,10 +7,10 @@ import type * as Leaflet from 'leaflet';
 import type { CapaInfo, CapaServida } from '../../lib/capas.ts';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
-import type { LugarDeFicha, ReporteDePunto } from '../../lib/reporte.ts';
+import type { ReporteDePunto } from '../../lib/reporte.ts';
 import type { Cumulo } from '../../lib/agrupar.ts';
 import { zoomParaSeparar } from '../../lib/agrupar.ts';
-import { esIdDePeligro, peligrosParaMapa, serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno, type ServicioConAnillo } from '../../lib/tablero.ts';
+import { cajaDeAnillo, esIdDePeligro, peligrosParaMapa, serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno, type ServicioConAnillo } from '../../lib/tablero.ts';
 import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import {
   PANE_DE_CAPA,
@@ -36,6 +36,7 @@ import { crearCapaDeServicios, type CapaDeServicios } from './capa-servicios.ts'
 import { alAbrirSuperficie, avisarSuperficie, type EstadoCapa } from './interfaz.ts';
 import { PanelCapas, type ListaDeCapa } from './PanelCapas.tsx';
 import type { EstadoViaje, PuntoElegido } from './tipos.ts';
+import { textoUbicacionAproximada } from '../../lib/ubicacion-aviso.ts';
 import type { EntornoServido } from './useEntorno.ts';
 
 type Origen = PuntoElegido['origen'];
@@ -67,7 +68,7 @@ interface Props {
   onServicio: (id: string) => void;
   onElegir: (lat: number, lon: number, origen: Origen, etiqueta: string | null) => void;
   onAviso: (m: Marcador) => void;
-  onVerFichaAviso: (m: Marcador) => void;
+  onVerFichaAviso: (m: Marcador, boton: HTMLElement) => void;
   onLugar: (id: string) => void;
 }
 
@@ -78,7 +79,6 @@ interface Props {
  */
 const SIN_ANIMACION = { animate: false } as const;
 const RETARDO_MOVER_MS = 350;
-const FICHA_RADIO_VISTA_M = 1500;
 /** Cuánto más allá de lo que se ve (como fracción del tamaño de la vista) se dibujan servicios, para que al desplazar el mapa no aparezcan de golpe. */
 const VISTA_EXTRA = 0.5;
 
@@ -97,7 +97,8 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
   const mapa = useRef<Leaflet.Map | null>(null);
   const leaflet = useRef<typeof Leaflet | null>(null);
   const grupos = useRef<Record<'avisos' | 'lugares' | 'respuesta' | 'viaje' | 'anillos' | 'servicios' | 'peligros', Leaflet.LayerGroup> | null>(null);
-  const marcaPunto = useRef<Leaflet.Marker | null>(null);
+  const marcaPunto = useRef<Leaflet.Layer | null>(null);
+  const radiosActuales = useRef(radios);
   const marcasAviso = useRef(new Map<number, Leaflet.Marker>());
   const lugaresDibujados = useRef(new Map<string, LugarDibujado>());
   const capaServicios = useRef<CapaDeServicios | null>(null);
@@ -144,6 +145,9 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     activasRef.current = activas;
     capasRef.current = capas;
   }, [activas, capas]);
+  useEffect(() => {
+    radiosActuales.current = radios;
+  }, [radios]);
   // Si se despliega la lista de resultados del buscador, el panel de capas se pliega (los dos se abren sobre el mapa).
   useEffect(() => alAbrirSuperficie('buscador', () => setPanelAbierto(false)), []);
   // Los avisos de la respuesta, para encuadrar el círculo junto con ellos (este efecto va antes que el que dibuja la respuesta).
@@ -288,6 +292,25 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     mapa.current?.fitBounds(limites, { padding: [48, 48], maxZoom, ...SIN_ANIMACION });
   }, []);
 
+  /**
+   * Encuadra los límites sin redondear el zoom al nivel entero de abajo (con la ficha abierta el mapa es más angosto, y en un teléfono el anillo exterior quedaba en la mitad de la
+   * vista). Con `animar` el mapa vuela hasta ahí, salvo que la persona pida menos movimiento. Antes se avisa a Leaflet del tamaño que tiene ahora (la ficha acaba de abrirse y
+   * cambió el ancho del mapa).
+   */
+  const encuadrar = useCallback((limites: Leaflet.LatLngBounds, { animar = false, maxZoom = 17 }: { animar?: boolean; maxZoom?: number } = {}) => {
+    const m = mapa.current;
+    if (!m) return;
+    m.invalidateSize({ pan: false, animate: false });
+    const redondeo = m.options.zoomSnap;
+    m.options.zoomSnap = 0;
+    try {
+      if (animar && !esperaMenosMovimiento()) m.flyToBounds(limites, { padding: [24, 24], maxZoom, duration: 0.8 });
+      else m.fitBounds(limites, { padding: [24, 24], maxZoom, ...SIN_ANIMACION });
+    } finally {
+      m.options.zoomSnap = redondeo;
+    }
+  }, []);
+
   // ------------------------------------------------------------------ Capas de datos
   const cargarLista = useCallback(() => {
     fetch('/api/capas')
@@ -424,7 +447,7 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
       const posicion = (a as MarcadorNumerado).posicion ?? i + 1;
       const nombre = nombreDeAviso(posicion, a.titulo);
       const marca = L.marker([a.lat, a.lon], { icon: iconoDeAviso(L, posicion), title: nombre, keyboard: true, pane: 'ficha' })
-        .bindPopup(() => cuadro(a.titulo, [a.detalle], { texto: 'Ver ficha del punto', alHacer: () => alVerFicha.current(a) }, a.url ? { texto: 'Ver el aviso original', url: a.url } : null))
+        .bindPopup(() => cuadro(a.titulo, [a.detalle], { texto: 'Ver ficha y entorno', alHacer: (boton) => alVerFicha.current(a, boton) }, a.url ? { texto: 'Ver el aviso original', url: a.url } : null))
         .on('click', () => alAviso.current(a))
         // Con el teclado, Leaflet avisa de la tecla Enter como «keypress» (y no como «click»); la barra espaciadora también activa el marcador.
         .on('keypress', (e: Leaflet.LeafletKeyboardEvent) => {
@@ -455,19 +478,34 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
   }, [enfocar]);
 
   // ------------------------------------------------------------------ El punto elegido y su ficha
+  // Al elegir un punto el mapa va a él: el anillo exterior entra entero en la vista (volando, salvo que la persona pida menos movimiento). Un punto aproximado (el centro del
+  // distrito de un aviso sin coordenadas) se dibuja distinto, con su rótulo, y queda a la vista del DOM en `data-aproximado`.
   useEffect(() => {
     const L = leaflet.current;
     const m = mapa.current;
     if (!listo || !L || !m) return;
     marcaPunto.current?.remove();
     marcaPunto.current = null;
+    contenedor.current?.setAttribute('data-aproximado', punto?.aproximado?.distrito ?? '');
     if (!punto) return;
+    const capa = L.layerGroup().addTo(m);
     const span = document.createElement('span');
     span.setAttribute('aria-hidden', 'true');
-    const icono = L.divIcon({ className: 'marcador-punto', html: span, iconSize: [26, 26], iconAnchor: [13, 13] });
-    marcaPunto.current = L.marker([punto.lat, punto.lon], { icon: icono, title: 'Punto elegido', keyboard: false, interactive: false, pane: 'punto' }).addTo(m);
-    if (punto.origen === 'busqueda') m.setView([punto.lat, punto.lon], Math.max(m.getZoom(), 16), SIN_ANIMACION);
-  }, [punto, listo]);
+    if (punto.aproximado) {
+      span.textContent = '≈';
+      L.marker([punto.lat, punto.lon], { icon: L.divIcon({ className: 'marcador-punto marcador-aproximado', html: span, iconSize: [30, 30], iconAnchor: [15, 15] }), title: 'Ubicación aproximada', keyboard: false, interactive: false, pane: 'punto' }).addTo(capa);
+      const rotulo = document.createElement('span');
+      rotulo.className = 'etiqueta-aproximada';
+      rotulo.setAttribute('aria-hidden', 'true');
+      rotulo.textContent = textoUbicacionAproximada(punto.aproximado.distrito);
+      L.marker([punto.lat, punto.lon], { icon: L.divIcon({ className: 'etiqueta-aproximada-caja', html: rotulo, iconSize: [0, 0], iconAnchor: [0, 0] }), interactive: false, keyboard: false, pane: 'punto' }).addTo(capa);
+    } else {
+      L.marker([punto.lat, punto.lon], { icon: L.divIcon({ className: 'marcador-punto', html: span, iconSize: [26, 26], iconAnchor: [13, 13] }), title: 'Punto elegido', keyboard: false, interactive: false, pane: 'punto' }).addTo(capa);
+    }
+    marcaPunto.current = capa;
+    const exterior = Math.max(...radiosActuales.current);
+    encuadrar(L.latLngBounds(cajaDeAnillo(punto, exterior)), { animar: true });
+  }, [punto, listo, encuadrar]);
 
   useEffect(() => {
     const L = leaflet.current;
@@ -477,14 +515,8 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     lugaresDibujados.current.clear();
     if (!reporte) return;
     lugaresDibujados.current = dibujarLugares(L, g, reporte.punto, reporte.lugares, (id) => alLugar.current(id));
-    // El mapa acompaña a la ficha: encuadra el punto y lo que tiene cerca.
-    const cercanos = reporte.lugares.filter((l: LugarDeFicha) => l.distanciaM !== null && l.distanciaM <= FICHA_RADIO_VISTA_M).map((l) => [l.lat, l.lon] as [number, number]);
-    // Y los anillos que se ven: el círculo exterior entra entero en la vista.
-    const encuadre = L.latLngBounds([[reporte.punto.lat, reporte.punto.lon], ...cercanos]);
-    if (limitesAnillos.current) encuadre.extend(limitesAnillos.current);
-    if (cercanos.length || limitesAnillos.current) ajustar(encuadre);
-    else mapa.current?.setView([reporte.punto.lat, reporte.punto.lon], 17, SIN_ANIMACION);
-  }, [reporte, listo, ajustar]);
+    // El encuadre lo hace el efecto del punto elegido (el anillo exterior entra entero en la vista): aquí solo se dibujan los lugares de la ficha.
+  }, [reporte, listo]);
 
   // El lugar activo de la ficha se resalta, abre su cuadro y entra en la vista.
   useEffect(() => {
@@ -516,9 +548,9 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     limitesAnillos.current = dibujarAnillos(L, g, punto, radios, visibles);
     contenedor.current?.setAttribute('data-anillos', `${punto.lat.toFixed(5)}|${punto.lon.toFixed(5)}|${visibles.join(',')}`);
     const clave = radios.join(',');
-    if (radiosAjustados.current !== null && radiosAjustados.current !== clave && limitesAnillos.current) ajustar(limitesAnillos.current, 17);
+    if (radiosAjustados.current !== null && radiosAjustados.current !== clave && limitesAnillos.current) encuadrar(limitesAnillos.current);
     radiosAjustados.current = clave;
-  }, [punto, radios, ocultos, listo, ajustar]);
+  }, [punto, radios, ocultos, listo, encuadrar]);
 
   // Un cúmulo de servicios se abre acercando el mapa a lo que junta (el encuadre siempre es instantáneo, como el resto de la aplicación): al acercar, la cuadrícula
   // de agrupación se hace más fina y se parte. Con los miembros casi encimados el zoom llega al máximo, donde nada se agrupa.

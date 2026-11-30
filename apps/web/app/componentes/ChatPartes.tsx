@@ -2,8 +2,9 @@
 import { useId, useState } from 'react';
 import type { Ajuste } from '@geoverificador/agente/agente';
 import { partirEnlaces } from '../../lib/enlaces.ts';
-import { enlaceSeguro, type Marcador } from '../../lib/marcadores.ts';
+import { enlaceSeguro, type AvisoApi, type Marcador } from '../../lib/marcadores.ts';
 import type { Referencia } from '../../lib/reporte.ts';
+import { nombreDeDistrito, ubicacionDeAviso } from '../../lib/ubicacion-aviso.ts';
 import { metros, numero, pieDeFuente, referenciaTexto } from './chat-formato.ts';
 import type { Envio, RespuestaApi } from './chat-tipos.ts';
 import { EstadoChip, Medidor } from './FichaPartes.tsx';
@@ -177,20 +178,26 @@ export function Limites({ lineas, abierto }: { lineas: string[]; abierto: boolea
 
 // ------------------------------------------------------------------ Avisos
 
-const nombreBonito = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/(^|\s)\S/g, (c) => c.toUpperCase())
-    .replace(/\s(Y|De|Del|La|El)\b/g, (m) => m.toLowerCase());
+const nombreBonito = nombreDeDistrito;
 
-function TarjetaAviso({ t, marcador, activo, onEnfocar, onVerFicha, comparando, onComparar }: { t: Tarjeta; marcador: Marcador | null; activo: boolean; onEnfocar: (m: Marcador) => void; onVerFicha: (m: Marcador) => void; comparando: boolean; onComparar?: (aviso: { id: number; titulo: string }) => void }) {
+function TarjetaAviso({ t, aviso, marcador, activo, onEnfocar, onVerEntorno, comparando, onComparar }: { t: Tarjeta; aviso: AvisoApi | null; marcador: Marcador | null; activo: boolean; onEnfocar: (m: Marcador) => void; onVerEntorno: (aviso: AvisoApi, boton: HTMLElement) => void; comparando: boolean; onComparar?: (aviso: { id: number; titulo: string }) => void }) {
   const url = enlaceSeguro(t.url);
+  const ubicacion = aviso ? ubicacionDeAviso(aviso) : ubicacionDeAviso({ lat: null, lon: null, distrito: t.distrito, ubicacionAproximada: null });
+  const idMotivo = `motivo-${t.id}`;
   const datos = [t.tipo ? t.tipo.charAt(0).toUpperCase() + t.tipo.slice(1) : null, t.distrito ? nombreBonito(t.distrito) : null, t.areaM2 !== null ? `${numero(t.areaM2)} m²` : null, t.dormitorios !== null ? `${t.dormitorios} dormitorios` : null].filter(Boolean);
   // «US$ 23 695 (≈ S/ 80 728 al cambio de 3.407, 2026-11-12)»: el precio del aviso va grande y su conversión, con su cambio y su fecha, queda debajo.
   const partePrecio = /^(.*?)\s*(\(.*\))$/.exec(t.precioTexto);
   const [precio, conversion] = partePrecio ? [partePrecio[1], partePrecio[2]] : [t.precioTexto, null];
   return (
-    <li className={`tarjeta-aviso${activo ? ' aviso-activo' : ''}`} data-aviso-id={t.id} aria-current={activo ? 'true' : undefined}>
+    // Tocar la tarjeta (fuera de sus botones y enlaces) la elige: su marcador se resalta y el mapa va a él. Con teclado, lo mismo lo hace «Ver en el mapa».
+    <li
+      className={`tarjeta-aviso${activo ? ' aviso-activo' : ''}${marcador ? ' tarjeta-elegible' : ''}`}
+      data-aviso-id={t.id}
+      aria-current={activo ? 'true' : undefined}
+      onClick={(e) => {
+        if (marcador && !(e.target as HTMLElement).closest('a, button, summary, details')) onEnfocar(marcador);
+      }}
+    >
       <div className="tarjeta-cabecera">
         <span className="tarjeta-posicion">Aviso {t.posicion}</span>
         <div className="tarjeta-titulo">
@@ -252,6 +259,36 @@ function TarjetaAviso({ t, marcador, activo, onEnfocar, onVerFicha, comparando, 
         {t.esProyecto ? ' · es un proyecto en venta' : ''}
       </p>
       <div className="aviso-acciones">
+        {/* La acción principal: ver la ficha del punto con su tablero «Entorno por anillos». Sin coordenadas se ofrece el entorno aproximado del distrito (y se dice así); sin distrito, no hay acción. */}
+        {ubicacion.tipo === 'exacta' && aviso && (
+          <button type="button" className="boton-aviso-principal" aria-label={`Ver ficha y entorno: ${t.titulo}`} onClick={(e) => onVerEntorno(aviso, e.currentTarget)}>
+            <IconoEntorno />
+            Ver ficha y entorno
+          </button>
+        )}
+        {ubicacion.tipo === 'aproximada' && aviso && (
+          <button type="button" className="boton-aviso-principal" aria-label={`Ver entorno aproximado del distrito ${ubicacion.distrito}: ${t.titulo}`} aria-describedby={idMotivo} onClick={(e) => onVerEntorno(aviso, e.currentTarget)}>
+            <IconoEntorno />
+            Ver entorno aproximado del distrito
+          </button>
+        )}
+        {ubicacion.tipo === 'ninguna' && (
+          <button type="button" className="boton-aviso-principal" aria-disabled="true" aria-describedby={idMotivo} onClick={(e) => e.preventDefault()}>
+            <IconoEntorno />
+            Ver ficha y entorno
+          </button>
+        )}
+        {marcador && (
+          <button type="button" className="boton-secundario" aria-label={`Ver en el mapa: ${t.titulo}`} onClick={() => onEnfocar(marcador)}>
+            <IconoMapa />
+            Ver en el mapa
+          </button>
+        )}
+        {onComparar && marcador && (
+          <button type="button" className="boton-secundario boton-comparar" aria-pressed={comparando} aria-label={`${comparando ? 'Quitar de comparar' : 'Agregar a comparar'}: ${t.titulo}`} onClick={() => onComparar({ id: t.id, titulo: t.titulo })}>
+            {comparando ? 'Quitar de comparar' : 'Agregar a comparar'}
+          </button>
+        )}
         {url && (
           <a className="boton-enlace" href={url} target="_blank" rel="noopener noreferrer">
             <IconoEnlace />
@@ -262,38 +299,29 @@ function TarjetaAviso({ t, marcador, activo, onEnfocar, onVerFicha, comparando, 
             </span>
           </a>
         )}
-        {marcador ? (
-          <>
-            <button type="button" className="boton-secundario" aria-label={`Ver en el mapa: ${t.titulo}`} onClick={() => onEnfocar(marcador)}>
-              <IconoMapa />
-              Ver en el mapa
-            </button>
-            <button type="button" className="boton-secundario" aria-label={`Ver ficha del punto: ${t.titulo}`} onClick={() => onVerFicha(marcador)}>
-              <IconoEntorno />
-              Ver ficha del punto
-            </button>
-          </>
-        ) : (
-          <p className="aviso-sin-mapa">Sin ubicación conocida: no aparece en el mapa.</p>
+        {ubicacion.tipo === 'ninguna' && (
+          <p id={idMotivo} className="aviso-sin-mapa">
+            Sin ubicación conocida: no aparece en el mapa. {ubicacion.motivo}
+          </p>
         )}
-        {onComparar && marcador && (
-          <button type="button" className="boton-secundario boton-comparar" aria-pressed={comparando} aria-label={`${comparando ? 'Quitar de comparar' : 'Agregar a comparar'}: ${t.titulo}`} onClick={() => onComparar({ id: t.id, titulo: t.titulo })}>
-            {comparando ? 'Quitar de comparar' : 'Agregar a comparar'}
-          </button>
+        {ubicacion.tipo === 'aproximada' && (
+          <p id={idMotivo} className="aviso-sin-mapa aviso-aproximado">
+            Sin coordenadas: no aparece en el mapa. El entorno que se mostraría es el del centro del distrito de {ubicacion.distrito}, no el del aviso.
+          </p>
         )}
       </div>
     </li>
   );
 }
 
-export function Resultados({ r, ubicados, activo, vivo, onEnfocar, onVerFicha, comparados = [], onComparar }: { r: NonNullable<RespuestaApi['resultados']>; ubicados: Marcador[]; activo: number | null; vivo: boolean; onEnfocar: (m: Marcador) => void; onVerFicha: (m: Marcador) => void; comparados?: readonly number[]; onComparar?: (aviso: { id: number; titulo: string }) => void }) {
+export function Resultados({ r, avisos, ubicados, activo, vivo, onEnfocar, onVerEntorno, comparados = [], onComparar }: { r: NonNullable<RespuestaApi['resultados']>; avisos: AvisoApi[]; ubicados: Marcador[]; activo: number | null; vivo: boolean; onEnfocar: (m: Marcador) => void; onVerEntorno: (aviso: AvisoApi, lista: AvisoApi[], boton: HTMLElement) => void; comparados?: readonly number[]; onComparar?: (aviso: { id: number; titulo: string }) => void }) {
   const marcador = (id: number) => ubicados.find((m) => m.id === id) ?? null;
   const conMapa = r.tarjetas.filter((t) => marcador(t.id));
   const sinMapa = r.tarjetas.filter((t) => !marcador(t.id));
   const lista = (ts: Tarjeta[], clase: string) => (
     <ul className={clase} role="list">
       {ts.map((t) => (
-        <TarjetaAviso key={t.id} t={t} marcador={marcador(t.id)} activo={t.id === activo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} comparando={comparados.includes(t.id)} onComparar={onComparar} />
+        <TarjetaAviso key={t.id} t={t} aviso={avisos.find((a) => a.id === t.id) ?? null} marcador={marcador(t.id)} activo={t.id === activo} onEnfocar={onEnfocar} onVerEntorno={(a, boton) => onVerEntorno(a, avisos, boton)} comparando={comparados.includes(t.id)} onComparar={onComparar} />
       ))}
     </ul>
   );

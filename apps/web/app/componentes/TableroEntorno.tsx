@@ -17,8 +17,10 @@ import {
   textoDeConteo,
   textoDeRadio,
 } from '../../lib/tablero.ts';
+import { textoUbicacionAproximada } from '../../lib/ubicacion-aviso.ts';
 import '../tablero.css';
 import { EstadoChip } from './FichaPartes.tsx';
+import { IconoInfo } from './Iconos.tsx';
 import { ListaPeligros } from './ListaPeligros.tsx';
 import { ListaServicios } from './ListaServicios.tsx';
 import { Plegable } from './Plegable.tsx';
@@ -39,6 +41,8 @@ export interface PropsTablero {
   onGrupo: (g: GrupoServicio | null) => void;
   onResaltarServicio: (id: string | null) => void;
   onServicio: (id: string) => void;
+  /** El punto es el centro de un distrito (el aviso no trae coordenadas): todo el tablero lo dice. */
+  aproximado?: string | null;
 }
 
 const TEXTO_DE_RESTABLECER = `Restablecer a ${ANILLOS_POR_OMISION.map(textoDeRadio).join(' y ')}`;
@@ -167,9 +171,11 @@ export function TableroEntorno(p: PropsTablero) {
 
   // Cuando llegan datos nuevos (otro punto, otros radios) se anuncia una sola vez, en una región de estado que siempre existe.
   useEffect(() => {
-    if (entorno.tipo === 'listo' && datos) setAnuncio((a) => (a.trim() === anuncioDeEntorno(datos) ? `${anuncioDeEntorno(datos)} ` : anuncioDeEntorno(datos)));
-    else if (entorno.tipo === 'error' && entorno.mensaje) setAnuncio(entorno.mensaje);
-  }, [datos, entorno.tipo, entorno.mensaje]);
+    if (entorno.tipo === 'listo' && datos) {
+      const texto = `${p.aproximado ? `${textoUbicacionAproximada(p.aproximado)}. ` : ''}${anuncioDeEntorno(datos)}`;
+      setAnuncio((a) => (a.trim() === texto ? `${texto} ` : texto));
+    } else if (entorno.tipo === 'error' && entorno.mensaje) setAnuncio(entorno.mensaje);
+  }, [datos, entorno.tipo, entorno.mensaje, p.aproximado]);
 
   const actualizando = entorno.tipo === 'cargando' && Boolean(datos);
   const enMapa = datos ? serviciosParaMapa(datos.servicios, datos.radios, { grupo, ocultos }).length : 0;
@@ -189,6 +195,12 @@ export function TableroEntorno(p: PropsTablero) {
         </h3>
         <EstadoChip estado="informativo" texto="Convención, no recomendación" />
       </div>
+      {p.aproximado && (
+        <p className="f-aproximada" role="note" data-testid="entorno-aproximado">
+          <IconoInfo />
+          <span>{textoUbicacionAproximada(p.aproximado)}</span>
+        </p>
+      )}
       <p className="f-prosa f-grupo-resumen">
         Cuántos servicios hay alrededor del punto, a qué distancia y de qué fuente salen. El semáforo combina esos conteos con pesos que están a la vista: describe qué tan servido está el lugar según los datos, no dice dónde conviene vivir.
       </p>

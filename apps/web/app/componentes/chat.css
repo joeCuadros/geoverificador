@@ -160,7 +160,15 @@
 .chat .aviso-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .chat .boton-enlace, .chat .aviso-acciones .boton-secundario { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--tinta-soft-line); border-radius: var(--radius-sm); background: var(--surface); color: var(--tinta); font-size: .9rem; font-weight: 600; text-decoration: none; transition: background-color .15s, border-color .15s; }
 .chat .boton-enlace:hover, .chat .aviso-acciones .boton-secundario:hover:not(:disabled) { background: var(--tinta-soft); border-color: var(--tinta); }
-.chat .aviso-sin-mapa { margin: 0; font-size: .85rem; color: var(--muted); }
+.chat .aviso-sin-mapa { margin: 0; flex: 1 1 100%; font-size: .85rem; color: var(--muted); }
+.chat .aviso-aproximado { color: var(--amb-text); }
+/* La acción principal de una tarjeta es la única con relleno de tinta, junto a «Enviar»: ver la ficha del punto con su entorno. Sin lugar donde medir, queda deshabilitada y la razón está al lado. */
+.chat .boton-aviso-principal { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; font-size: .95rem; }
+.chat .boton-aviso-principal[aria-disabled='true'] { opacity: .55; cursor: not-allowed; }
+.chat .boton-aviso-principal[aria-disabled='true']:hover { background: var(--tinta); }
+.chat li.tarjeta-elegible { cursor: pointer; }
+.chat li.tarjeta-elegible a, .chat li.tarjeta-elegible button, .chat li.tarjeta-elegible summary { cursor: pointer; }
+.chat li.tarjeta-elegible:hover:not(.aviso-activo) { border-color: var(--tinta-soft-line); }
 
 /* Notas del resultado: aclaraciones sobre cómo se midió, apartadas de las tarjetas */
 .chat .notas-resultado { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -247,6 +255,12 @@
   .chat-desplazable { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 20px; scroll-padding-top: 1rem; }
   .chat .compositor { position: static; flex: none; margin: 0; box-shadow: none; }
   .chat .nota-pie { flex: none; margin: 0; padding: 0 16px 10px; background: var(--surface); }
+}
+/* Una ventana ancha pero muy baja (un monitor acostado o muy bajo): el campo fijo se comería la conversación; todo el asistente se desplaza junto, con el campo al final. */
+@media (min-width: 900px) and (max-height: 480px) {
+  .cuerpo-panel { overflow-y: auto; display: block; }
+  .chat { min-height: 100%; }
+  .chat-desplazable { overflow: visible; }
 }
 
 @media (max-width: 480px) {

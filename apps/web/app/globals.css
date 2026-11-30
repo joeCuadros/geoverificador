@@ -108,14 +108,29 @@ input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--input-borde
 .panel { grid-area: panel; position: relative; background: var(--surface); min-width: 0; display: flex; flex-direction: column; }
 .cuerpo-panel { position: relative; padding: 16px 16px 24px; min-height: 0; flex: 1; scroll-padding-top: 1rem; scroll-padding-bottom: 7rem; }
 
-/* La ficha del punto: su propia columna, con el botón de cerrar arriba a la derecha (encima de su cabecera). */
+/* La ficha del punto: su propia columna. Arriba, su barra fija (qué ficha es, cerrar, «Aviso 2 de 5» y las capas de lectura) y debajo, lo que se desplaza.
+   En escritorio la barra queda fuera de la zona que se desplaza; en el teléfono, que se desplaza la página, queda pegada arriba de la pantalla. */
 .panel-ficha { grid-area: ficha; position: relative; min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-bottom: 1px solid var(--line); }
 .panel-ficha:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 .cuerpo-ficha { padding: 16px; min-height: 0; flex: 1; scroll-padding-top: 1rem; }
-.ficha-cerrar { position: absolute; z-index: 10; top: 12px; right: 12px; width: 44px; padding: 0; display: grid; place-items: center; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+.ficha-barra { position: sticky; top: 0; z-index: 30; flex: none; display: grid; gap: 4px; padding: 6px 12px 6px 16px; background: var(--surface); border-bottom: 1px solid var(--line-strong); }
+.ficha-barra-fila { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ficha-barra-titulo { flex: 1; min-width: 0; margin: 0; font: 700 1rem/1.3 var(--titulo); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ficha-cerrar { flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
 .ficha-cerrar:hover:not(:disabled) { background: var(--tinta-soft); color: var(--tinta); }
-/* Con avisos por comparar, el lateral tiene dos vistas (la ficha y la comparación); el margen derecho deja libre el botón de cerrar. */
-.pestanas { display: flex; gap: 4px; padding: 12px 68px 0 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.ficha-barra-avisos { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ficha-vecino { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; font-size: .9rem; }
+.ficha-vecino[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
+.ficha-vecino[aria-disabled='true']:hover { background: var(--surface); }
+.ficha-barra-posicion { margin: 0; font-weight: 700; font-size: .9rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* Las capas de lectura: enlaces en una fila que se desplaza de lado si no caben; la que se lee lleva fondo, borde y letra más gruesa (no solo color). */
+.ficha-capas { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 0 4px; }
+.ficha-capas::-webkit-scrollbar { display: none; }
+.ficha-capas a { flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 4px 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: .88rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.ficha-capas a:hover { background: var(--tinta-soft); color: var(--tinta); }
+.ficha-capas a[aria-current='location'] { background: var(--tinta-soft); border-color: var(--tinta); border-width: 2px; padding: 3px 13px; color: var(--tinta); font-weight: 700; }
+/* Con avisos por comparar, el lateral tiene dos vistas (la ficha y la comparación). */
+.pestanas { display: flex; gap: 4px; padding: 12px 16px 0; border-bottom: 1px solid var(--line); background: var(--surface-2); }
 .pestana { flex: 0 1 auto; background: transparent; color: var(--ink-2); border: 0; border-bottom: 3px solid transparent; border-radius: 0; }
 .pestana:hover:not(:disabled) { background: var(--tinta-soft); }
 .pestana[aria-selected='true'] { color: var(--tinta); border-bottom-color: var(--tinta); background: var(--surface); }
@@ -130,6 +145,7 @@ input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--input-borde
   /* El asistente: la conversación se desplaza y el campo de escribir queda fijo al pie del panel (no dentro de lo que se desplaza). */
   .cuerpo-panel { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
   .panel-ficha { border-bottom: 0; border-right: 1px solid var(--line); overflow: hidden; }
+  .ficha-barra { position: static; }
   .cuerpo-ficha { overflow-y: auto; }
   .zona-mapa { border-bottom: 0; min-height: 0; }
 }
@@ -175,6 +191,10 @@ button[aria-disabled='true'] { opacity: .6; cursor: progress; }
 .marcador-punto span { width: 22px; height: 22px; margin: 2px; background: var(--tinta-mapa); outline: 2px solid #fff; }
 /* Los botones de zoom miden 44 px donde se toca (los de Leaflet miden 30). El margen izquierdo de los cuadros (56 px, ver crearPanes) ya los deja libres. */
 @media (max-width: 899px), (pointer: coarse) { .mapa-lienzo .leaflet-control-zoom.leaflet-bar a { width: 44px; height: 44px; line-height: 44px; } }
+/* La ubicación aproximada (el centro del distrito de un aviso sin coordenadas) no se parece al punto exacto: círculo hueco de trazo discontinuo con «≈» y un rótulo que lo dice. */
+.marcador-aproximado span { display: grid; place-items: center; width: 26px; height: 26px; margin: 2px; background: var(--sobre-mapa); color: var(--tinta-mapa); border: 3px dashed var(--tinta-mapa); outline: 2px solid #fff; font: 700 1rem/1 var(--sans); }
+.etiqueta-aproximada-caja { background: none; border: 0; }
+.etiqueta-aproximada { position: absolute; left: 0; top: 24px; transform: translateX(-50%); width: max-content; max-width: min(230px, 60vw); padding: 3px 9px; border: 2px dashed var(--tinta-mapa); border-radius: 10px; background: var(--sobre-mapa); color: var(--tinta-mapa); font: 700 .75rem/1.3 var(--sans); text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
 .leaflet-marker-icon:focus-visible { outline: 3px solid var(--tinta-mapa); outline-offset: 3px; border-radius: 50%; }
 /* El cuadro de Leaflet es blanco en los dos temas: su enlace lleva la tinta del mapa (en el tema oscuro, --tinta es azul claro sobre blanco). */
 .leaflet-popup-content a { color: var(--tinta-mapa); }
@@ -195,7 +215,7 @@ button[aria-disabled='true'] { opacity: .6; cursor: progress; }
 
 /* Impresión: solo la ficha */
 @media print {
-  .banda, .zona-mapa, .panel, .pestanas, .saltar, .ficha-cerrar, .ficha-acciones, .chat { display: none !important; }
+  .banda, .zona-mapa, .panel, .pestanas, .ficha-barra, .saltar, .ficha-cerrar, .ficha-acciones, .chat { display: none !important; }
   html, body { height: auto; overflow: visible; }
   .app { display: block; height: auto; overflow: visible; }
   .panel-ficha, .cuerpo-ficha { overflow: visible; border: 0; background: #fff; }

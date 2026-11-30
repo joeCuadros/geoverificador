@@ -49,7 +49,7 @@ export const AVISO_PESTANA_NUEVA = ' (abre en otra pestaña)';
  * El cuadro de un elemento. Se arma con nodos de DOM (textContent), nunca con HTML: los textos vienen de datos de terceros.
  * Es un grupo con nombre y se puede enfocar (tabindex -1): al abrirse, el foco llega al primer botón o enlace y, si no tiene, al cuadro mismo.
  */
-export function cuadro(titulo: string, lineas: (string | null | undefined)[], accion?: { texto: string; alHacer: () => void }, enlace?: { texto: string; url: string } | null): HTMLElement {
+export function cuadro(titulo: string, lineas: (string | null | undefined)[], accion?: { texto: string; alHacer: (boton: HTMLElement) => void }, enlace?: { texto: string; url: string } | null): HTMLElement {
   const caja = document.createElement('div');
   caja.className = 'cuadro-aviso';
   caja.tabIndex = -1;
@@ -81,7 +81,7 @@ export function cuadro(titulo: string, lineas: (string | null | undefined)[], ac
     b.type = 'button';
     b.className = 'boton-secundario';
     b.textContent = accion.texto;
-    b.addEventListener('click', accion.alHacer);
+    b.addEventListener('click', () => accion.alHacer(b));
     caja.append(b);
   }
   return caja;

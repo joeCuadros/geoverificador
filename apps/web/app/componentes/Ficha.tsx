@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useRef, type MouseEvent, type RefObject } from 'react';
 import type { GrupoDeFicha, ItemDeFicha, ReporteDePunto } from '../../lib/reporte.ts';
+import { textoUbicacionAproximada } from '../../lib/ubicacion-aviso.ts';
 import '../ficha.css';
+import { IconoInfo } from './Iconos.tsx';
 import { ConteoCorto, ConteoDeGrupo, CuerpoDeItem, DetallesDeGrupo, EstadoChip, MarcaDeEstado, MasDeItem, estadoDeGrupo } from './FichaPartes.tsx';
 import { TableroEntorno, type PropsTablero } from './TableroEntorno.tsx';
 import type { EstadoFicha, PuntoElegido } from './tipos.ts';
@@ -149,19 +151,21 @@ function useDesplegarAlImprimir(raiz: React.RefObject<HTMLElement | null>) {
  * Cuando la ficha aparece y el foco se quedó sin lugar (se pulsó un botón del asistente que ya no se ve, o «Reintentar», que desapareció), lo lleva al título de la ficha
  * para que quien usa teclado o lector de pantalla empiece a leer ahí. Si el foco está en otro control visible (el mapa, el botón del centro), no se lo quita.
  */
-function useEnfocarAlAbrir(titulo: RefObject<HTMLElement | null>) {
+function useEnfocarAlAbrir(titulo: RefObject<HTMLElement | null>, siempre: boolean) {
   useEffect(() => {
     const a = document.activeElement as HTMLElement | null;
     const perdido = !a || a === document.body || !a.isConnected || a.getClientRects().length === 0;
-    if (perdido) titulo.current?.focus();
+    if (perdido || siempre) titulo.current?.focus();
+    // Solo al aparecer la ficha armada: elegir otro aviso con «Anterior» o «Siguiente» deja el foco en esos botones.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [titulo]);
 }
 
-function FichaCompleta({ punto, r, lugarActivo, onLugar, tablero }: { punto: PuntoElegido; r: ReporteDePunto; lugarActivo: string | null; onLugar: (id: string) => void; tablero?: PropsTablero }) {
+function FichaCompleta({ punto, r, lugarActivo, onLugar, tablero, moverFoco }: { punto: PuntoElegido; r: ReporteDePunto; lugarActivo: string | null; onLugar: (id: string) => void; tablero?: PropsTablero; moverFoco: boolean }) {
   const raiz = useRef<HTMLElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
   useDesplegarAlImprimir(raiz);
-  useEnfocarAlAbrir(titulo);
+  useEnfocarAlAbrir(titulo, moverFoco);
   const lugar = punto.etiqueta ?? (r.distrito ? `Un punto en ${r.distrito}` : 'Punto elegido en el mapa');
   return (
     <article ref={raiz} className="ficha" aria-labelledby="ficha-titulo" data-testid="ficha">
@@ -169,8 +173,16 @@ function FichaCompleta({ punto, r, lugarActivo, onLugar, tablero }: { punto: Pun
         <h2 id="ficha-titulo" ref={titulo} tabIndex={-1}>
           <span className="f-sobretitulo">Ficha del punto</span> <span className="f-lugar">{lugar}</span>
         </h2>
+        {punto.aproximado && (
+          // Un entorno aproximado nunca se hace pasar por el del aviso: la frase va a la vista junto al título (y el mismo texto está en el tablero y en el mapa).
+          <p className="f-aproximada" role="note" data-testid="ficha-aproximada">
+            <IconoInfo />
+            <span>{textoUbicacionAproximada(punto.aproximado.distrito)}</span>
+          </p>
+        )}
         <p className="f-sub">
           {r.distrito ? `Distrito de ${r.distrito} · ` : ''}
+          {punto.aproximado ? 'Punto del centro del distrito: ' : ''}
           <span data-testid="ficha-coordenadas">
             {coordenadas(r.punto.lat, r.punto.lon)}
           </span>
@@ -296,7 +308,7 @@ function FichaCompleta({ punto, r, lugarActivo, onLugar, tablero }: { punto: Pun
  * informativo o sin dato), su fuente y la fecha de sus datos a la vista, y el método y los límites desplegables. Los datos vienen de GET /api/ficha (los pide `useFicha`).
  * Cada elemento con lugar en el mapa es un botón que lo resalta allí; el lugar activo se resalta aquí y en el mapa.
  */
-export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar, tablero }: { punto: PuntoElegido | null; estado: EstadoFicha; onReintentar: () => void; lugarActivo: string | null; onLugar: (id: string) => void; tablero?: PropsTablero }) {
+export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar, tablero, moverFoco = false }: { punto: PuntoElegido | null; estado: EstadoFicha; onReintentar: () => void; lugarActivo: string | null; onLugar: (id: string) => void; tablero?: PropsTablero; moverFoco?: boolean }) {
   // Si el lugar se eligió desde el mapa, su tema se despliega y su elemento entra en la vista.
   useEffect(() => {
     if (!lugarActivo) return;
@@ -316,7 +328,7 @@ export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar, table
   }
 
   const donde = punto.etiqueta ? `${punto.etiqueta} · ` : '';
-  const lugar = `${donde}${coordenadas(punto.lat, punto.lon)}`;
+  const lugar = punto.aproximado ? `${donde}${textoUbicacionAproximada(punto.aproximado.distrito)}` : `${donde}${coordenadas(punto.lat, punto.lon)}`;
   // El anuncio vive fuera de los estados para que el lector de pantalla lo diga al pasar de uno a otro (un aviso que aparece ya armado no siempre se lee).
   const anuncio = estado.tipo === 'cargando' ? `Armando la ficha de ${lugar}.` : estado.tipo === 'listo' ? `La ficha de ${lugar} está lista.` : '';
   return (
@@ -339,7 +351,7 @@ export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar, table
           </button>
         </div>
       ) : (
-        <FichaCompleta punto={punto} r={estado.reporte} lugarActivo={lugarActivo} onLugar={onLugar} tablero={tablero} />
+        <FichaCompleta punto={punto} r={estado.reporte} lugarActivo={lugarActivo} onLugar={onLugar} tablero={tablero} moverFoco={moverFoco} />
       )}
     </>
   );

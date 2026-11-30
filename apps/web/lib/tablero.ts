@@ -307,6 +307,19 @@ export function ajustarRadios(entrada: readonly (string | number)[]): AnillosAju
   return { radios, avisos };
 }
 
+/** Metros por grado de latitud (el mismo de dibujo.ts: el que usa el mapa para colocar los rótulos de los anillos). */
+const METROS_POR_GRADO_DE_LATITUD = 111_320;
+
+/** La caja `[[sur, oeste], [norte, este]]` que contiene el círculo de ese radio alrededor del punto: lo que el mapa encuadra para que el anillo exterior entre entero. */
+export function cajaDeAnillo(centro: { lat: number; lon: number }, radioM: number): [[number, number], [number, number]] {
+  const dLat = radioM / METROS_POR_GRADO_DE_LATITUD;
+  const dLon = radioM / (METROS_POR_GRADO_DE_LATITUD * Math.cos((centro.lat * Math.PI) / 180));
+  return [
+    [centro.lat - dLat, centro.lon - dLon],
+    [centro.lat + dLat, centro.lon + dLon],
+  ];
+}
+
 export const mismosRadios = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((r, i) => r === b[i]);
 
 /** Los anillos ocultos que siguen existiendo tras cambiar los radios (se identifican por su radio). */

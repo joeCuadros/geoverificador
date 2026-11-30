@@ -78,3 +78,15 @@ export const IconoOrden = () => (
     <path d="M6 4v12M3.5 13.5L6 16l2.5-2.5M14 16V4M11.5 6.5L14 4l2.5 2.5" />
   </Icono>
 );
+
+export const IconoAnterior = () => (
+  <Icono>
+    <path d="M12.5 4.5L7 10l5.5 5.5" />
+  </Icono>
+);
+
+export const IconoSiguiente = () => (
+  <Icono>
+    <path d="M7.5 4.5L13 10l-5.5 5.5" />
+  </Icono>
+);

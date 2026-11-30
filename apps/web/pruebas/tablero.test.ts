@@ -9,6 +9,7 @@ import {
   MAX_COMPARAR,
   alternarAvisoAComparar,
   alternarOculto,
+  cajaDeAnillo,
   ajustarRadios,
   anchoDeBarra,
   anillosDeRespuesta,
@@ -436,5 +437,15 @@ describe('secciones plegables del tablero', () => {
     expect(resumenDeAnillos([1000, 1500], [1500])).toBe('1 km y 1,5 km, 1 oculto');
     expect(resumenDeAnillos([500, 1000, 2000], [500, 1000])).toBe('500 m, 1 km y 2 km, 2 ocultos');
     expect(resumenDeAnillos([2000], [])).toBe('2 km');
+  });
+});
+
+describe('caja del anillo exterior', () => {
+  it('contiene el círculo entero: la mitad de la caja es el radio, en metros, a cada lado del punto', () => {
+    const [[sur, oeste], [norte, este]] = cajaDeAnillo({ lat: -16.4, lon: -71.5 }, 1500);
+    expect((norte - sur) * 111_320).toBeCloseTo(3000, 0);
+    expect((este - oeste) * 111_320 * Math.cos((16.4 * Math.PI) / 180)).toBeCloseTo(3000, 0);
+    expect((sur + norte) / 2).toBeCloseTo(-16.4, 10);
+    expect((oeste + este) / 2).toBeCloseTo(-71.5, 10);
   });
 });

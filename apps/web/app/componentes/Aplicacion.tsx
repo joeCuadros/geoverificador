@@ -3,13 +3,14 @@ import { ANILLOS_POR_OMISION } from '@geoverificador/dominio/anillos';
 import type { GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
-import type { Marcador } from '../../lib/marcadores.ts';
-import { alternarAvisoAComparar, alternarOculto, anillosDeRespuesta, esIdDePeligro, MAX_COMPARAR, ocultosVigentes, type AvisoAComparar } from '../../lib/tablero.ts';
+import type { AvisoApi, Marcador } from '../../lib/marcadores.ts';
+import { alternarAvisoAComparar, alternarOculto, anillosDeRespuesta, esIdDePeligro, MAX_COMPARAR, ocultosVigentes, type AvisoAComparar, type FuenteDeEntornoPedida } from '../../lib/tablero.ts';
+import { avisosNavegables, textoDePosicion, textoUbicacionAproximada, vecinoDeAviso, type AvisoNavegable } from '../../lib/ubicacion-aviso.ts';
+import { BarraDeFicha, type NavegacionDeAvisos } from './BarraDeFicha.tsx';
 import { Buscador } from './Buscador.tsx';
 import { Chat } from './Chat.tsx';
 import { CompararAvisos } from './CompararAvisos.tsx';
 import { Ficha } from './Ficha.tsx';
-import { IconoCerrar } from './Iconos.tsx';
 import { Mapa } from './Mapa.tsx';
 import { Onboarding } from './Onboarding.tsx';
 import type { PropsTablero } from './TableroEntorno.tsx';
@@ -30,6 +31,8 @@ function focoPerdido(): boolean {
 }
 
 const MENSAJE_FICHA = 'Se abrió la ficha del punto, junto al asistente.';
+const mensajeDeAviso = (a: AvisoNavegable): string =>
+  `${textoDePosicion(a.posicion, a.total)}: ${a.titulo}. ${a.ubicacion.tipo === 'aproximada' ? `${textoUbicacionAproximada(a.ubicacion.distrito)}. ` : ''}Se abrió su ficha y su entorno junto al asistente.`;
 const MENSAJE_CIERRE = 'Se cerró la ficha del punto.';
 const MENSAJE_AVISO = 'El aviso quedó resaltado en el asistente.';
 const MENSAJE_SERVICIO = 'El servicio quedó resaltado en la lista de la ficha del punto.';
@@ -46,6 +49,9 @@ const MENSAJE_PELIGRO = 'El peligro quedó resaltado en la lista de la ficha del
 export function Aplicacion() {
   const [punto, setPunto] = useState<PuntoElegido | null>(null);
   const [marcadores, setMarcadores] = useState<Marcador[]>([]);
+  // Los avisos de la lista a la que pertenece el aviso cuya ficha está abierta: de ahí salen «Aviso 2 de 5», el anterior y el siguiente.
+  const [listaDeAvisos, setListaDeAvisos] = useState<AvisoNavegable[]>([]);
+  const [avisosDeLaBusqueda, setAvisosDeLaBusqueda] = useState<AvisoApi[]>([]);
   const [respuesta, setRespuesta] = useState<MapaDeRespuesta>(MAPA_VACIO);
   const [avisoActivo, setAvisoActivo] = useState<number | null>(null);
   const [enfocar, setEnfocar] = useState<{ id: number; n: number } | null>(null);
@@ -64,17 +70,23 @@ export function Aplicacion() {
   const id = useId();
   const [anuncio, setAnuncio] = useState('');
   // Cuántas veces se eligió un punto: al cambiar, si el foco se perdió, se lleva al título de la ficha.
-  const [elecciones, setElecciones] = useState(0);
+  const [eleccionesN, setEleccionesN] = useState(0);
+  const elecciones = useRef(0);
   const atendida = useRef(0); // la última elección cuyo foco ya se llevó a la ficha mientras se armaba
   const temporizador = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** El control que tenía el foco cuando se abrió la ficha: al cerrarla, el foco vuelve ahí. */
   const origenFicha = useRef<HTMLElement | null>(null);
+  /** La elección cuya ficha, al armarse, lleva el foco a su título aunque el foco siga en un control visible (se pidió desde un botón: el de una tarjeta, el de un cuadro del mapa). */
+  const [eleccionConFoco, setEleccionConFoco] = useState(0);
+  const cuerpoFicha = useRef<HTMLDivElement>(null);
 
   const { estado: ficha, reintentar } = useFicha(punto);
   const reporte = ficha.tipo === 'listo' ? ficha.reporte : null;
   const lat = punto?.lat;
   const lon = punto?.lon;
-  const entorno = useEntorno(lat !== undefined && lon !== undefined ? { tipo: 'punto', lat, lon } : null, radios);
+  // El entorno de un aviso con coordenadas se pide por el aviso (GET /api/entorno?aviso=ID: así vale la regla de publicación del ADR 0002); el de un punto, por sus coordenadas.
+  const fuenteDeEntorno: FuenteDeEntornoPedida | null = punto === null ? null : punto.avisoId !== undefined && !punto.aproximado ? { tipo: 'aviso', id: punto.avisoId } : { tipo: 'punto', lat: punto.lat, lon: punto.lon };
+  const entorno = useEntorno(fuenteDeEntorno, radios);
 
   const aviso = useMemo(() => marcadores.find((m) => m.id === avisoActivo) ?? null, [marcadores, avisoActivo]);
   const trabajo = respuesta.lugares.find((l) => l.rol === 'trabajo') ?? null;
@@ -127,12 +139,17 @@ export function Aplicacion() {
   }, [punto]);
 
   const elegir = useCallback(
-    (p: PuntoElegido) => {
+    (p: PuntoElegido, opciones: { desde?: HTMLElement | null; mensaje?: string } = {}) => {
       if (!hayPunto.current) {
         hayPunto.current = true;
         const a = document.activeElement;
         origenFicha.current = a instanceof HTMLElement && a !== document.body ? a : null;
-        anunciar(MENSAJE_FICHA);
+        anunciar(opciones.mensaje ?? MENSAJE_FICHA);
+      } else if (opciones.mensaje) anunciar(opciones.mensaje);
+      // Lo pidió un botón (el de una tarjeta, el de un cuadro del mapa): al cerrar la ficha el foco vuelve a él y, al armarse, la ficha lleva el foco a su título.
+      if (opciones.desde !== undefined) {
+        origenFicha.current = opciones.desde;
+        setEleccionConFoco(elecciones.current + 1);
       }
       setPunto(p);
       setVista('ficha');
@@ -140,9 +157,41 @@ export function Aplicacion() {
       setGrupoServicios(null);
       setServicioElegido(null);
       setServicioResaltado(null);
-      setElecciones((n) => n + 1);
+      elecciones.current += 1;
+      setEleccionesN((n) => n + 1);
     },
     [anunciar],
+  );
+
+  /** Abre la ficha y el entorno de un aviso de una lista: su punto si trae coordenadas o, si no, el centro de su distrito (aproximado). */
+  const abrirAviso = useCallback(
+    (a: AvisoNavegable, opciones: { desde?: HTMLElement | null }) => {
+      const u = a.ubicacion;
+      setAvisoActivo(a.id);
+      elegir({ lat: u.lat, lon: u.lon, origen: 'aviso', etiqueta: a.titulo, avisoId: a.id, aproximado: u.tipo === 'aproximada' ? { distrito: u.distrito } : null }, { mensaje: mensajeDeAviso(a), ...opciones });
+    },
+    [elegir],
+  );
+
+  /** El botón «Ver ficha y entorno» de una tarjeta (o del cuadro de un marcador): abre ese aviso y recuerda la lista de su búsqueda para ir al anterior y al siguiente. */
+  const verEntornoDeAviso = useCallback(
+    (aviso: AvisoApi, lista: readonly AvisoApi[], desde: HTMLElement | null) => {
+      const navegables = avisosNavegables(lista);
+      const a = navegables.find((x) => x.id === aviso.id);
+      if (!a) return;
+      setListaDeAvisos(navegables);
+      abrirAviso(a, { desde });
+    },
+    [abrirAviso],
+  );
+
+  const irAlVecino = useCallback(
+    (sentido: -1 | 1) => {
+      const id = punto?.avisoId;
+      const v = id === undefined ? null : vecinoDeAviso(listaDeAvisos, id, sentido);
+      if (v) abrirAviso(v, {});
+    },
+    [abrirAviso, listaDeAvisos, punto?.avisoId],
   );
 
   const cerrarFicha = useCallback(() => {
@@ -162,8 +211,9 @@ export function Aplicacion() {
     });
   }, [anunciar]);
 
-  const alResultado = useCallback((m: Marcador[], mapa: MapaDeRespuesta) => {
+  const alResultado = useCallback((m: Marcador[], mapa: MapaDeRespuesta, avisos: AvisoApi[]) => {
     setMarcadores(m);
+    setAvisosDeLaBusqueda(avisos);
     setRespuesta(mapa);
     anillosDelAsistente(mapa);
     // Ningún aviso queda elegido de antemano: el orden de la lista no es una recomendación. La ruta al trabajo se dibuja para el aviso que la persona elige
@@ -197,9 +247,9 @@ export function Aplicacion() {
   // Se lleva al título de la ficha; si el foco sigue en un control visible (el mapa, el botón del centro), no se toca. Al terminar de armarse, la ficha lo vuelve a poner en su título.
   // Se reintenta cada vez que cambia el estado de la ficha (vacío → armando → lista o error): el título que existe al elegir puede ser el de la ficha anterior, que se reemplaza.
   useEffect(() => {
-    if (elecciones === 0 || ficha.tipo === 'vacio' || atendida.current === elecciones) return;
+    if (eleccionesN === 0 || ficha.tipo === 'vacio' || atendida.current === eleccionesN) return;
     const cuadro = requestAnimationFrame(() => {
-      if (ficha.tipo === 'cargando' || ficha.tipo === 'error') atendida.current = elecciones;
+      if (ficha.tipo === 'cargando' || ficha.tipo === 'error') atendida.current = eleccionesN;
       if (!focoPerdido()) return;
       const titulo = document.querySelector<HTMLElement>('#ficha-panel h2');
       if (!titulo) return;
@@ -207,7 +257,23 @@ export function Aplicacion() {
       titulo.focus();
     });
     return () => cancelAnimationFrame(cuadro);
-  }, [elecciones, ficha.tipo]);
+  }, [eleccionesN, ficha.tipo]);
+
+  // Escape cierra la ficha y el foco vuelve a donde estaba. Lo que ya usa Escape para lo suyo (el cuadro de ayuda, la lista del buscador, el panel de capas, un cuadro del mapa)
+  // lo atiende primero y no lo deja llegar hasta aquí.
+  const hayFicha = punto !== null && vista === 'ficha';
+  useEffect(() => {
+    if (!hayFicha) return;
+    const alTeclear = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const objetivo = e.target instanceof Element ? e.target : null;
+      if (objetivo?.closest('[role="dialog"], .capas-panel, .buscador, .leaflet-popup')) return;
+      e.preventDefault();
+      cerrarFicha();
+    };
+    document.addEventListener('keydown', alTeclear);
+    return () => document.removeEventListener('keydown', alTeclear);
+  }, [hayFicha, cerrarFicha]);
 
   // Sin punto no hay ficha que ver: el lateral muestra la comparación. Sin avisos que comparar, solo hay ficha.
   const vistaActual: Vista = comparar.length > 0 && (vista === 'comparar' || !punto) ? 'comparar' : 'ficha';
@@ -231,7 +297,15 @@ export function Aplicacion() {
     },
     onResaltarServicio: setServicioResaltado,
     onServicio: elegirServicio,
+    aproximado: punto?.aproximado?.distrito ?? null,
   };
+
+  const idAvisoActual = punto?.avisoId;
+  const avisoDeLaFicha = idAvisoActual === undefined ? undefined : listaDeAvisos.find((a) => a.id === idAvisoActual);
+  const navegacion: NavegacionDeAvisos | null =
+    avisoDeLaFicha && listaDeAvisos.length > 1
+      ? { posicion: avisoDeLaFicha.posicion, total: avisoDeLaFicha.total, anterior: vecinoDeAviso(listaDeAvisos, avisoDeLaFicha.id, -1) ? () => irAlVecino(-1) : null, siguiente: vecinoDeAviso(listaDeAvisos, avisoDeLaFicha.id, 1) ? () => irAlVecino(1) : null }
+      : null;
 
   return (
     <div className={`app${hayLateral ? ' app-con-ficha' : ''}`}>
@@ -283,9 +357,13 @@ export function Aplicacion() {
             setAvisoActivo(m.id);
             anunciar(MENSAJE_AVISO);
           }}
-          onVerFichaAviso={(m) => {
-            setAvisoActivo(m.id);
-            elegir({ lat: m.lat, lon: m.lon, origen: 'aviso', etiqueta: m.titulo });
+          onVerFichaAviso={(m, boton) => {
+            const aviso = avisosDeLaBusqueda.find((x) => x.id === m.id);
+            if (aviso) verEntornoDeAviso(aviso, avisosDeLaBusqueda, boton);
+            else {
+              setAvisoActivo(m.id);
+              elegir({ lat: m.lat, lon: m.lon, origen: 'aviso', etiqueta: m.titulo, avisoId: m.id }, { desde: boton });
+            }
           }}
           onLugar={elegirLugar}
         />
@@ -309,21 +387,13 @@ export function Aplicacion() {
               setAvisoActivo(m.id);
               setEnfocar((e) => ({ id: m.id, n: (e?.n ?? 0) + 1 }));
             }}
-            onVerFicha={(m) => {
-              setAvisoActivo(m.id);
-              elegir({ lat: m.lat, lon: m.lon, origen: 'aviso', etiqueta: m.titulo });
-            }}
+            onVerEntorno={(aviso, lista, boton) => verEntornoDeAviso(aviso, lista, boton)}
           />
         </div>
       </main>
 
       {hayLateral && (
         <section id="ficha-panel" className="panel-ficha" aria-label={vistaActual === 'ficha' ? 'Ficha del punto' : 'Comparar avisos'} tabIndex={-1}>
-          {punto && vistaActual === 'ficha' && (
-            <button type="button" className="ficha-cerrar" aria-label="Cerrar la ficha del punto" onClick={cerrarFicha}>
-              <IconoCerrar />
-            </button>
-          )}
           {/* Con avisos por comparar, el lateral tiene dos vistas (la ficha y la comparación): pestañas que se recorren con las flechas. Sin ellos no hay pestañas. */}
           {comparar.length > 0 && (
             <div className="pestanas" role="tablist" aria-label="Ficha y comparación">
@@ -352,9 +422,12 @@ export function Aplicacion() {
               ))}
             </div>
           )}
+          {punto && vistaActual === 'ficha' && (
+            <BarraDeFicha titulo={punto.etiqueta ?? 'Ficha del punto'} lista={ficha.tipo === 'listo'} clave={`${punto.lat},${punto.lon},${punto.avisoId ?? ''}`} zona={cuerpoFicha} navegacion={navegacion} onCerrar={cerrarFicha} />
+          )}
           {punto && (
-            <div className="cuerpo-ficha" {...(comparar.length > 0 ? { role: 'tabpanel', id: `${id}-panel-ficha`, 'aria-labelledby': `${id}-pestana-ficha`, hidden: vistaActual !== 'ficha' } : {})}>
-              <Ficha punto={punto} estado={ficha} onReintentar={reintentar} lugarActivo={lugarActivo} onLugar={elegirLugar} tablero={tablero} />
+            <div ref={cuerpoFicha} className="cuerpo-ficha" {...(comparar.length > 0 ? { role: 'tabpanel', id: `${id}-panel-ficha`, 'aria-labelledby': `${id}-pestana-ficha`, hidden: vistaActual !== 'ficha' } : {})}>
+              <Ficha punto={punto} estado={ficha} onReintentar={reintentar} lugarActivo={lugarActivo} onLugar={elegirLugar} tablero={tablero} moverFoco={eleccionConFoco === eleccionesN} />
             </div>
           )}
           {comparar.length > 0 && (
@@ -368,11 +441,9 @@ export function Aplicacion() {
                   setComparar([]);
                   anunciar('Comparación vaciada.');
                 }}
-                onVerFicha={(avisoId) => {
-                  const m = marcadores.find((x) => x.id === avisoId);
-                  if (!m) return;
-                  setAvisoActivo(m.id);
-                  elegir({ lat: m.lat, lon: m.lon, origen: 'aviso', etiqueta: m.titulo });
+                onVerFicha={(avisoId, boton) => {
+                  const aviso = avisosDeLaBusqueda.find((x) => x.id === avisoId);
+                  if (aviso) verEntornoDeAviso(aviso, avisosDeLaBusqueda, boton);
                 }}
               />
             </div>

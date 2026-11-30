@@ -45,3 +45,19 @@ export function llevarAlFinal(el: HTMLElement): void {
   if (c) c.scrollTop = c.scrollHeight;
   else window.scrollTo(0, document.documentElement.scrollHeight);
 }
+
+/** ¿La persona pidió menos movimiento? Entonces nada se desplaza ni se anima: los saltos son instantáneos. */
+export const pideMenosMovimiento = (): boolean => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+/**
+ * Lleva el inicio de un elemento a la parte de arriba de lo visible, dejando `margen` px (lo que queda fijo arriba, por ejemplo la barra de la ficha). Se desplaza la zona que
+ * contiene al elemento (el panel de la ficha) y solo la página si no hay otra. Suave, salvo que la persona pida menos movimiento.
+ */
+export function irAlInicioDe(el: HTMLElement, margen: number): void {
+  const c = contenedorDeScroll(el);
+  const delta = el.getBoundingClientRect().top - limitesVisibles(c).arriba - margen;
+  if (Math.abs(delta) < 1) return;
+  const opciones: ScrollToOptions = { top: delta, behavior: pideMenosMovimiento() ? 'instant' : 'smooth' };
+  if (c) c.scrollBy(opciones);
+  else window.scrollBy(opciones);
+}

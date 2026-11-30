@@ -11,7 +11,7 @@ interface Props {
   onQuitar: (id: number) => void;
   onVaciar: () => void;
   /** Abre la ficha del punto del aviso (null si ya no está en el mapa). */
-  onVerFicha: (id: number) => void;
+  onVerFicha: (id: number, boton: HTMLElement) => void;
 }
 
 const conteos = (porAnillo: CeldaDeGrupo['porAnillo']): string => porAnillo.map((a) => `${textoDeRadio(a.radioM)}: ${a.n}`).join(' · ');
@@ -71,7 +71,7 @@ export function CompararAvisos({ avisos, radios, onQuitar, onVaciar, onVerFicha 
                 <th key={c.aviso.id} scope="col" data-aviso={c.aviso.id}>
                   <span className="cmp-titulo">
                     <span>{c.aviso.titulo}</span>
-                    <button type="button" className="boton-secundario" aria-label={`Ver ficha del punto: ${c.aviso.titulo}`} onClick={() => onVerFicha(c.aviso.id)}>
+                    <button type="button" className="boton-secundario" aria-label={`Ver ficha y entorno: ${c.aviso.titulo}`} onClick={(e) => onVerFicha(c.aviso.id, e.currentTarget)}>
                       Ver ficha
                     </button>
                     <button type="button" className="boton-secundario" aria-label={`Quitar de la comparación: ${c.aviso.titulo}`} onClick={() => onQuitar(c.aviso.id)}>
