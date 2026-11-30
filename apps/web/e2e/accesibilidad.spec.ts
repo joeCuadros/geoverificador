@@ -129,7 +129,7 @@ test.describe('diseño adaptable', () => {
     test('se puede preguntar, tocar un aviso y leer la ficha sin desbordar la pantalla', async ({ page }) => {
       await abrir(page);
       const r = await preguntar(page, CONSULTA_AVISOS);
-      await r.getByRole('button', { name: /Ver ficha del punto/ }).first().tap();
+      await r.getByRole('button', { name: /Ver ficha y entorno/ }).first().tap();
       await expect(ficha(page)).toBeVisible();
       const [ancho, visible] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
       expect(ancho).toBeLessThanOrEqual(visible);

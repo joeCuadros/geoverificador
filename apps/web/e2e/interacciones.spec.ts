@@ -341,7 +341,7 @@ test.describe('de la pregunta a la ficha y de vuelta', () => {
   test('el aviso del asistente, su marcador, su ficha y sus lugares forman un solo recorrido', async ({ page }) => {
     await abrir(page);
     await preguntar(page, CONSULTA_AVISOS);
-    await page.getByRole('button', { name: `Ver ficha del punto: ${AVISO_1.titulo}` }).click();
+    await page.getByRole('button', { name: `Ver ficha y entorno: ${AVISO_1.titulo}` }).click();
     await expect(ficha(page)).toBeVisible();
     const { lat, lon } = leerCoordenadas(await page.getByTestId('ficha-coordenadas').innerText());
     expect(lat).toBeCloseTo(AVISO_1.lat, 4);

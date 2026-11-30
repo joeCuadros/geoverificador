@@ -5,7 +5,7 @@ test('de la pregunta a la ficha: el aviso del chat se ubica en el mapa y su bot√
   const r = await preguntar(page, CONSULTA_AVISOS);
   await expect(page.locator('.marcador-aviso')).toHaveCount(2);
 
-  await r.getByRole('button', { name: new RegExp(`Ver ficha del punto: ${AVISO_1.titulo}`) }).click();
+  await r.getByRole('button', { name: new RegExp(`Ver ficha y entorno: ${AVISO_1.titulo}`) }).click();
   await expect(page.getByRole('region', { name: 'Ficha del punto' })).toBeVisible();
   await expect(ficha(page)).toBeVisible();
   const { lat, lon } = leerCoordenadas(await page.getByTestId('ficha-coordenadas').innerText());

@@ -274,13 +274,16 @@ test.describe('ficha: jerarquía, desconocidos y lectura', () => {
     await expect(anuncio).toHaveText(/ está lista\.$/);
   });
 
-  test('el botón del asistente que abrió la ficha sigue a la vista y conserva el foco (la ficha se abre al lado y se anuncia)', async ({ page }) => {
+  test('el botón del asistente que abrió la ficha lleva el foco al título de la ficha y, al cerrarla, el foco vuelve a él (la ficha se abre al lado y se anuncia)', async ({ page }) => {
     const r = await preguntar(page, CONSULTA_AVISOS);
-    const boton = r.getByRole('button', { name: new RegExp(`Ver ficha del punto: ${AVISO_1.titulo}`) });
+    const boton = r.getByRole('button', { name: new RegExp(`Ver ficha y entorno: ${AVISO_1.titulo}`) });
     await boton.click();
     await expect(ficha(page)).toBeVisible();
+    await expect(boton).toBeVisible();
+    await expect(ficha(page).getByRole('heading', { level: 2, name: /Ficha del punto/ })).toBeFocused();
+    await expect(page.getByTestId('anuncio-de-pestana')).toHaveText(`Aviso 1 de 3: ${AVISO_1.titulo}. Se abrió su ficha y su entorno junto al asistente.`);
+    await page.getByRole('button', { name: 'Cerrar la ficha del punto' }).click();
     await expect(boton).toBeFocused();
-    await expect(page.getByTestId('anuncio-de-pestana')).toHaveText('Se abrió la ficha del punto, junto al asistente.');
   });
 
   test('si falla la ficha y se reintenta, el foco llega al título y no se queda en el botón que desapareció', async ({ page }) => {

@@ -236,7 +236,7 @@ test.describe('avisos del asistente en el mapa', () => {
   test('desde el cuadro del marcador se abre la ficha de la ubicación del aviso', async ({ page }) => {
     await preguntar(page, CONSULTA_AVISOS);
     await marcadorDeAviso(page, AVISO_1.titulo).click();
-    await page.locator('.leaflet-popup-content').getByRole('button', { name: 'Ver ficha del punto' }).click();
+    await page.locator('.leaflet-popup-content').getByRole('button', { name: 'Ver ficha y entorno' }).click();
     await expect(ficha(page)).toBeVisible();
     const { lat, lon } = leerCoordenadas(await page.getByTestId('ficha-coordenadas').innerText());
     expect(lat).toBeCloseTo(AVISO_1.lat, 4);
@@ -249,7 +249,7 @@ test.describe('avisos del asistente en el mapa', () => {
     const marcador = marcadorDeAviso(page, AVISO_1.titulo);
     await marcador.focus();
     await page.keyboard.press('Enter');
-    const boton = page.locator('.leaflet-popup-content').getByRole('button', { name: 'Ver ficha del punto' });
+    const boton = page.locator('.leaflet-popup-content').getByRole('button', { name: 'Ver ficha y entorno' });
     await expect(boton).toBeVisible();
     await expect(page.locator('.avisos-mapa li[aria-current="true"]')).toContainText(AVISO_1.titulo);
     await boton.focus();

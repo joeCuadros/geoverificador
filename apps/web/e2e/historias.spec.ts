@@ -185,7 +185,7 @@ test.describe('R1 y R2 · todo sale de la respuesta de la API y las tarjetas no 
     expect(conUbicacion.length).toBeLessThan(api.avisos.length);
     await expect(page.locator('.marcador-aviso')).toHaveCount(conUbicacion.length);
     for (const a of conUbicacion) await expect(marcadorDeAviso(page, a.titulo)).toBeVisible();
-    await expect(page.getByRole('button', { name: /sin ubicación/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Aviso \d+: .*sin ubicación/ })).toHaveCount(0);
   });
 
   test('las tarjetas del chat y el cuadro del marcador no muestran fotos, descripción ni datos del vendedor', async ({ page }) => {

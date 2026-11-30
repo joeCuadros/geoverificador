@@ -139,16 +139,27 @@ test.describe('foco y campo para escribir', () => {
       const panel = document.querySelector<HTMLElement>('.cuerpo-panel:not([hidden])')!;
       panel.scrollTop = 0;
     });
-    const ultimo = r.locator('.tarjeta-aviso').last().getByRole('button', { name: /Ver ficha del punto/ }).or(r.locator('.tarjeta-aviso').last().getByRole('link', { name: /Abrir el aviso original/ })).last();
+    const ultimo = r.locator('.tarjeta-aviso').last().getByRole('button', { name: /Ver ficha y entorno/ }).or(r.locator('.tarjeta-aviso').last().getByRole('link', { name: /Abrir el aviso original/ })).last();
     await ultimo.focus();
     const caja = (await ultimo.boundingBox())!;
     const campo = (await page.locator('.compositor').boundingBox())!;
     expect(caja.y + caja.height).toBeLessThanOrEqual(campo.y + 1);
   });
 
-  test('en una pantalla de menos de 480 px de alto el campo de escribir no va pegado abajo', async ({ page }) => {
+  test('el campo de escribir va fijo abajo y, en una pantalla de menos de 480 px de alto, no: va después del último mensaje', async ({ page }) => {
     const posicion = () => page.locator('.compositor').evaluate((el) => getComputedStyle(el).position);
-    expect(await posicion()).toBe('sticky');
+    const desplazable = () => page.locator('.chat-desplazable').evaluate((el) => getComputedStyle(el).overflowY);
+    // Escritorio: el campo queda fuera de lo que se desplaza, al pie del panel.
+    expect(await desplazable()).toBe('auto');
+    const [panel, campo] = await Promise.all([page.locator('.panel').boundingBox(), page.locator('.compositor').boundingBox()]);
+    expect(panel!.y + panel!.height - (campo!.y + campo!.height)).toBeLessThan(80);
+    // Escritorio bajo: todo el asistente se desplaza junto y el campo no tapa la conversación.
+    await page.setViewportSize({ width: 1280, height: 460 });
+    await expect.poll(desplazable).toBe('visible');
+    await expect(page.locator('.chat')).toHaveCSS('--alto-compositor', '0px');
+    // Teléfono: el campo va pegado abajo, salvo con la pantalla acostada y baja.
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect.poll(posicion).toBe('sticky');
     await page.setViewportSize({ width: 800, height: 460 });
     await expect.poll(posicion).toBe('static');
     await expect(page.locator('.chat')).toHaveCSS('--alto-compositor', '0px');

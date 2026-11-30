@@ -241,7 +241,7 @@ test.describe('estado de espera y distribución', () => {
     const r = await preguntar(page, CONSULTA_AVISOS);
     await expect(r.locator('.tarjeta-aviso')).toHaveCount(3);
     await page.evaluate(() => {
-      const panel = document.querySelector<HTMLElement>('.cuerpo-panel:not([hidden])')!;
+      const panel = document.querySelector<HTMLElement>('.chat-desplazable')!;
       panel.scrollTop = panel.scrollHeight;
     });
     const ultima = (await r.locator('.tarjeta-aviso').last().boundingBox())!;
@@ -249,7 +249,7 @@ test.describe('estado de espera y distribución', () => {
     expect(ultima.y + ultima.height).toBeLessThanOrEqual(campo.y + 1);
     // Y la respuesta nueva se lee desde su primera línea, no desde el final.
     const nueva = await preguntar(page, 'un departamento en Yanahuara cerca de un mercado');
-    const panel = (await page.locator('.cuerpo-panel:not([hidden])').boundingBox())!;
+    const panel = (await page.locator('.chat-desplazable').boundingBox())!;
     const arriba = (await nueva.boundingBox())!;
     expect(arriba.y).toBeGreaterThanOrEqual(panel.y - 1);
     expect(arriba.y).toBeLessThan(panel.y + 200);
