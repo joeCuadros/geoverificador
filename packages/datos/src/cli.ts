@@ -8,6 +8,9 @@
  *   pnpm datos:tipo-cambio         guarda el tipo de cambio de los últimos 15 días (BCRP)
  *   pnpm avisos:ingerir <archivo>  guarda en la base una corrida de `pnpm datos:avisos` (JSON); --geocodificar ubica con Nominatim los avisos sin coordenadas
  *   pnpm avisos:estado             avisos vigentes, distritos cubiertos y porcentaje con coordenadas y ficha de entorno
+ *   node packages/datos/src/cli.ts exportar-avisos [archivo]   respaldo JSONL de los avisos de la base (sin archivo, a la salida estándar)
+ *   node packages/datos/src/cli.ts importar-avisos <archivo|->  guarda un respaldo en la base; --reemplazar sustituye los avisos que ya tenga
+ *   node packages/datos/src/cli.ts preparar                    despliegue: espera la base, migra y carga los datos (idempotente); salida 1 = no hay base o falló una migración, 3 = algún archivo no cargó
  *
  * Opción común: --si-hay-base  termina sin error cuando no hay DATABASE_URL (así los `pnpm datos:*` siguen sirviendo sin base).
  */
@@ -21,6 +24,8 @@ import { descargarTipoCambio } from './tipo-cambio.ts';
 import { cargarTodo } from './cargar.ts';
 import { fichaDePunto } from './ficha.ts';
 import { migrar } from './migrar.ts';
+import { abrirConEspera, prepararBase } from './preparar.ts';
+import { exportarAvisos, importarAvisos } from './respaldo-avisos.ts';
 import { verificarBase } from './verificar.ts';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -38,8 +43,34 @@ async function principal(): Promise<number> {
     console.error('Falta DATABASE_URL. Para desarrollo sin servidor: DATABASE_URL=pglite://.pglite');
     return 2;
   }
+  if (orden === 'preparar') return preparar();
   const base = await abrirBase();
   try {
+    if (orden === 'exportar-avisos') {
+      // Con la salida estándar libre para el JSONL, los mensajes van a stderr.
+      const aArchivo = Boolean(resto[0]);
+      const destino: NodeJS.WritableStream = aArchivo ? fs.createWriteStream(path.resolve(resto[0])) : process.stdout;
+      let lineas = 0;
+      for await (const linea of exportarAvisos(base)) {
+        lineas++;
+        if (!destino.write(`${linea}\n`)) await new Promise<void>((r) => destino.once('drain', () => r()));
+      }
+      await new Promise<void>((r) => (aArchivo ? destino.end(() => r()) : destino.write('', () => r())));
+      console.error(`Respaldo de avisos: ${lineas - 1} filas${resto[0] ? ` en ${path.resolve(resto[0])}` : ''}.`);
+      return 0;
+    }
+    if (orden === 'importar-avisos') {
+      if (!resto[0]) {
+        console.error('Indique el archivo JSONL que escribió `exportar-avisos` (o «-» para leerlo de la entrada estándar).');
+        return 2;
+      }
+      const texto = fs.readFileSync(resto[0] === '-' ? 0 : path.resolve(resto[0]), 'utf8');
+      await migrar(base);
+      const r = await importarAvisos(base, texto.split('\n'), { reemplazar: banderas.has('--reemplazar') });
+      console.log(`Avisos importados: ${JSON.stringify(r.filas)}`);
+      console.log(`  estado: ${JSON.stringify(await estadoDeAvisos(base))}`);
+      return 0;
+    }
     if (orden === 'migrar') {
       const hechas = await migrar(base);
       console.log(hechas.length ? `Migraciones aplicadas: ${hechas.join(', ')}` : 'La base ya está al día.');
@@ -115,8 +146,35 @@ async function principal(): Promise<number> {
       console.log(`  estado: ${JSON.stringify(await estadoDeAvisos(base))}`);
       return 0;
     }
-    console.error('Orden desconocida. Use: migrar | cargar [filtro] | verificar | ficha <lat> <lon>');
+    console.error('Orden desconocida. Use: migrar | cargar [filtro] | verificar | ficha <lat> <lon> | avisos <archivo> | exportar-avisos | importar-avisos | preparar');
     return 2;
+  } finally {
+    await base.cerrar();
+  }
+}
+
+const registro = (mensaje: string) => console.log(`[preparar-base ${new Date().toISOString()}] ${mensaje}`);
+
+/**
+ * Arranque de un despliegue: migra y carga los datos públicos. Códigos: 0 todo listo, 1 sin base o migración fallida (el contenedor no debe arrancar),
+ * 3 base migrada pero algún archivo de datos no cargó (la aplicación puede arrancar; el registro dice cuáles).
+ */
+async function preparar(): Promise<number> {
+  let base;
+  try {
+    base = await abrirConEspera(process.env.DATABASE_URL, { segundos: Number(process.env.PREPARAR_ESPERA_SEG ?? 90), registro });
+  } catch (e) {
+    registro(`ERROR: no se pudo abrir la base: ${e instanceof Error ? e.message : e}`);
+    return 1;
+  }
+  try {
+    const inicio = Date.now();
+    const r = await prepararBase(base, DATOS, registro);
+    registro(`Listo en ${((Date.now() - inicio) / 1000).toFixed(1)} s.`);
+    return r.fallos.length ? 3 : 0;
+  } catch (e) {
+    registro(`ERROR: la migración falló: ${e instanceof Error ? e.message : e}`);
+    return 1;
   } finally {
     await base.cerrar();
   }
