@@ -1,0 +1,36 @@
+# Contexto de construcción de Docker (raíz del repositorio). Solo entra lo que la imagen de apps/web necesita.
+.git
+.github
+.claude
+.atl
+.mcp.json
+.vercel
+.vercelignore
+.env*
+!.env.example
+
+node_modules
+**/node_modules
+
+# Bases locales (PGlite), compilaciones y salidas de pruebas
+.pglite*
+**/.next
+**/.next-e2e
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+apps/api/dist
+coverage
+.bd-local
+.cache-*
+.ruff_cache
+
+# Datos crudos de recolectores (avisos de terceros, SmartBus), solo en la raíz; apps/estatica/public/data SÍ entra
+/data
+
+# Lo que la imagen no usa (apps/api/package.json y apps/estatica/package.json SÍ deben llegar: pnpm los necesita para validar el lockfile)
+docs
+tools
+arquitectura
+**/pruebas
+**/e2e
