@@ -72,7 +72,7 @@ describe('agrupar', () => {
   });
 
   it('al acercar el mapa los cúmulos se parten: hay menos agrupados y más sueltos', () => {
-    const muchos = cuadricula(18, 25);
+    const muchos = cuadricula(18, 70);
     const lejos = agrupar(muchos, 14);
     const cerca = agrupar(muchos, 17);
     expect(lejos.cumulos.length).toBeGreaterThan(0);
