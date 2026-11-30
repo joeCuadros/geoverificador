@@ -36,7 +36,7 @@ export interface Chip {
 
 export type Cobertura = Salida<'cobertura_avisos'>;
 
-const TIPOS = ['departamento', 'casa', 'terreno', 'local', 'oficina'] as const;
+const TIPOS = ['departamento', 'casa', 'cuarto', 'terreno', 'local', 'oficina'] as const;
 const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const dinero = (n: number, moneda: string | null) => (moneda === 'USD' ? dolares(n) : soles(n));
 
@@ -60,6 +60,14 @@ export function entendidoDe(c: Consulta, o: { distritosConAvisos: string[]; corr
     ...TIPOS.filter((t) => t !== actual).map((t): Sugerencia => ({ texto: capitalizar(t), ajuste: { accion: 'poner_tipo', valor: t }, rol: 'respuesta' })),
     ...(c.tipoCualquiera ? [] : [{ texto: 'Cualquier tipo', ajuste: { accion: 'poner_tipo', valor: 'cualquiera' } as Ajuste, rol: 'respuesta' as const }]),
   ];
+  // La operación solo se muestra cuando la persona la dijo (si no, se busca venta y el filtro de la interfaz lo muestra).
+  if (c.operacion) {
+    const otra = c.operacion === 'alquiler' ? 'venta' : 'alquiler';
+    chips.push({
+      clave: 'operacion', etiqueta: 'Operación', valor: capitalizar(c.operacion), detalle: c.operacion === 'alquiler' ? 'el precio es la renta mensual' : null, corregido: false, quitar: null,
+      cambiar: [{ texto: capitalizar(otra), ajuste: { accion: 'poner_operacion', valor: otra }, rol: 'respuesta' }],
+    });
+  }
   if (c.tipo) chips.push({ clave: 'tipo', etiqueta: 'Tipo', valor: capitalizar(c.tipo), detalle: null, corregido: Boolean(corregidos.tipo), quitar: { accion: 'quitar', campo: 'tipo' }, cambiar: tipos(c.tipo) });
   else if (c.tipoCualquiera) chips.push({ clave: 'tipo', etiqueta: 'Tipo', valor: 'Cualquier tipo', detalle: null, corregido: false, quitar: null, cambiar: tipos(null) });
 
@@ -72,7 +80,7 @@ export function entendidoDe(c: Consulta, o: { distritosConAvisos: string[]; corr
   }
   if (c.precioMax !== null) {
     chips.push({
-      clave: 'precio', etiqueta: 'Precio máximo', valor: dinero(c.precioMax, c.moneda), detalle: c.moneda ? null : 'falta la moneda', corregido: false, quitar: { accion: 'quitar', campo: 'precio' },
+      clave: 'precio', etiqueta: c.operacion === 'alquiler' ? 'Renta máxima' : 'Precio máximo', valor: dinero(c.precioMax, c.moneda) + (c.operacion === 'alquiler' ? ' al mes' : ''), detalle: c.moneda ? null : 'falta la moneda', corregido: false, quitar: { accion: 'quitar', campo: 'precio' },
       cambiar: [{ texto: 'Más barato', mensaje: 'más barato', rol: 'respuesta' }, { texto: 'Más caro', mensaje: 'más caro', rol: 'respuesta' }],
     });
   }
@@ -103,8 +111,9 @@ export function resumenDe(c: Consulta): string {
   const partes: string[] = [];
   if (c.tipo) partes.push(capitalizar(c.tipo));
   else if (c.tipoCualquiera) partes.push('cualquier tipo');
+  if (c.operacion) partes.push(c.operacion === 'alquiler' ? 'en alquiler' : 'en venta');
   if (c.distrito) partes.push(`en ${nombreBonito(c.distrito)}`);
-  if (c.precioMax !== null) partes.push(`hasta ${dinero(c.precioMax, c.moneda)}`);
+  if (c.precioMax !== null) partes.push(`hasta ${dinero(c.precioMax, c.moneda)}${c.operacion === 'alquiler' ? ' al mes' : ''}`);
   if (c.dormitoriosMin !== null) partes.push(`${c.dormitoriosMin} dormitorios o más`);
   if (c.areaMinM2 !== null) partes.push(`${c.areaMinM2} m² o más`);
   for (const cr of c.criterios) {
@@ -164,6 +173,7 @@ export function ejemplos(cobertura: Cobertura | null, hayPunto: boolean): Sugere
   const lista = [
     distrito ? `Un departamento en ${distrito} cerca de un colegio` : 'Un departamento cerca de un colegio',
     'Una casa cerca de la UNSA hasta 400 mil soles',
+    'Un cuarto en alquiler cerca de la UNSA',
     'Un departamento cerca de mi trabajo en el Parque Industrial',
     'Zonas con salud y colegio cerca',
   ];
@@ -213,7 +223,9 @@ export function explicarVacio(c: Consulta, d: Salida<'diagnosticar_filtros'>, co
   const hay = (f: string) => d.sinFiltro.find((x) => x.filtro === f);
   const p = hay('precio');
   if (p && p.total > 0) {
-    partes.push(`Con el tope de precio de ${dinero(c.precioMax!, c.moneda)} no hay avisos; sin ese tope hay ${p.total}${p.precioMinimoPen !== null ? ` y el más barato cuesta ${soles(p.precioMinimoPen)}` : ''}.`);
+    partes.push(c.operacion === 'alquiler'
+      ? `Con la renta máxima de ${dinero(c.precioMax!, c.moneda)} al mes no hay alquileres; sin ese tope hay ${p.total}${p.precioMinimoPen !== null ? ` y el más barato cuesta ${soles(p.precioMinimoPen)} al mes` : ''}.`
+      : `Con el tope de precio de ${dinero(c.precioMax!, c.moneda)} no hay avisos; sin ese tope hay ${p.total}${p.precioMinimoPen !== null ? ` y el más barato cuesta ${soles(p.precioMinimoPen)}` : ''}.`);
   }
   const di = hay('distrito');
   if (di && di.total > 0) partes.push(`En ${nombreBonito(c.distrito!)} no hay avisos con esos filtros; en cualquier distrito hay ${di.total}.`);
@@ -238,11 +250,11 @@ export function explicarVacio(c: Consulta, d: Salida<'diagnosticar_filtros'>, co
 /** Texto de ayuda que cambia en cada intento: nunca la misma respuesta dos veces. `intentos` es cuántos turnos seguidos no avanzaron. */
 export function ayudaSinEntender(intentos: number, mensaje: string, c: Consulta | null): { titular: string; sugerencias: Sugerencia[] } {
   const eco = mensaje.trim().length > 60 ? `${mensaje.trim().slice(0, 57)}…` : mensaje.trim();
-  const lo = c && (c.tipo || c.tipoCualquiera || c.distrito || c.precioMax !== null || c.criterios.length) ? resumenDe(c) : null;
+  const lo = c && (c.tipo || c.tipoCualquiera || c.operacion || c.distrito || c.precioMax !== null || c.criterios.length) ? resumenDe(c) : null;
   const entendido = lo ? `Hasta ahora entendí: ${lo}.` : 'Todavía no tengo ningún dato de tu búsqueda.';
   const variantes = [
     `No logré entender «${eco}» como una búsqueda. ${entendido} Dime, por ejemplo, el tipo, el distrito o qué quieres tener cerca; o toca una opción.`,
-    `Sigo sin poder interpretar «${eco}». ${entendido} Puedo buscar avisos de venta, buscar zonas con lo que te importa o decirte qué hay en un punto del mapa. ¿Cuál de las tres?`,
+    `Sigo sin poder interpretar «${eco}». ${entendido} Puedo buscar avisos de venta o de alquiler, buscar zonas con lo que te importa o decirte qué hay en un punto del mapa. ¿Cuál de las tres?`,
     `Probemos con algo más concreto: «${eco}» no me da datos que pueda usar. ${entendido} Si prefieres, te muestro los avisos que tengo sin ningún filtro y los afinamos juntos.`,
     `Todavía no puedo interpretar «${eco}». ${entendido} Escribe una sola cosa, por ejemplo «casa en Cayma» o «cerca de un colegio», o elige una opción de abajo.`,
   ];
@@ -261,7 +273,7 @@ export function repreguntar(f: Faltante, intentos: number, mensaje: string): str
   const eco = mensaje.trim().length > 40 ? `${mensaje.trim().slice(0, 37)}…` : mensaje.trim();
   const por: Record<Faltante, string[]> = {
     tipo: [
-      `No pude usar «${eco}» como tipo. Elige uno: departamento, casa, terreno, local u oficina; o di «cualquiera» si te da igual.`,
+      `No pude usar «${eco}» como tipo. Elige uno: departamento, casa, cuarto, terreno, local u oficina; o di «cualquiera» si te da igual.`,
       `Todavía me falta el tipo para buscar. Toca una opción de abajo o escribe una sola palabra, por ejemplo «casa».`,
     ],
     moneda: [

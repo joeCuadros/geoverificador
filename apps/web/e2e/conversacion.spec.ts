@@ -31,7 +31,7 @@ test.describe('la conversación que no funcionaba', () => {
     await expect(r.locator('.tarjeta-aviso').first()).toBeVisible();
     await expect(r.locator('.criterio', { hasText: 'Llegar al trabajo' }).first()).toBeVisible();
     await expect(r.locator('.criterio', { hasText: 'Universidad Nacional de San Agustín' }).first()).toBeVisible();
-    await expect(r).not.toContainText('Puedo buscar avisos de venta');
+    await expect(r).not.toContainText('Puedo buscar avisos de venta y de alquiler');
   });
 
   test('turno por turno: pregunta el tipo con botones, «departamente» lo completa sin perder los lugares y «cualquiera» se acepta', async ({ page }) => {
@@ -77,9 +77,9 @@ test.describe('respuestas rápidas y resumen editable', () => {
   test.beforeEach(async ({ page }) => abrir(page));
 
   test('al empezar dice qué cubre el asistente y ofrece ejemplos que se tocan', async ({ page }) => {
-    await expect(page.locator('.burbuja-cobertura')).toContainText('Tengo 4 avisos vigentes en 2 distritos');
+    await expect(page.locator('.burbuja-cobertura')).toContainText('Tengo 7 avisos vigentes en 2 distritos (4 de venta y 3 de alquiler)');
     const ejemplos = page.getByRole('group', { name: 'Ejemplos para empezar' });
-    await expect(ejemplos.getByRole('button')).toHaveCount(4);
+    await expect(ejemplos.getByRole('button')).toHaveCount(5);
     await ejemplos.getByRole('button').first().click();
     await expect(page.locator('.burbuja-yo').last()).toContainText('Un departamento');
     await expect(page.locator('.burbuja-agente')).toHaveCount(2);
@@ -259,9 +259,9 @@ test.describe('estado de espera y distribución', () => {
 
   test('la ayuda de arranque llega de /api/agente/estado con cifras de la base', async ({ request }) => {
     const j = await (await request.get('/api/agente/estado')).json();
-    expect(j.cobertura).toMatchObject({ publicacionActiva: true, vigentes: 4 });
+    expect(j.cobertura).toMatchObject({ publicacionActiva: true, vigentes: 7, operaciones: [{ operacion: 'venta', total: 4 }, { operacion: 'alquiler', total: 3 }] });
     expect(j.cobertura.distritos.map((d: any) => d.nombre).sort()).toEqual(['CAYMA', 'YANAHUARA']);
-    expect(j.resumen).toContain('4 avisos vigentes');
+    expect(j.resumen).toContain('7 avisos vigentes');
     expect(j.modelo).toBe(false);
   });
 });

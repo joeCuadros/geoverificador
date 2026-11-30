@@ -25,9 +25,10 @@ describe('Mapeo.mapearScrapersLat (salida sintética de scrapers_lat)', () => {
   const r = Mapeo.mapearItems(leer('apify-scrapers-lat-sintetico.json'), 'scrapers_lat', { fuente: 'urbania', base: 'https://urbania.pe', actor: ACTOR, distritosConocidos: DISTRITOS, ahora: AHORA });
   const por = (id: string): Aviso => r.avisos.find((a: Aviso) => a.id_fuente === id);
 
-  it('cuenta lo mapeado, lo descartado por no ser venta y lo que no se pudo mapear, sin lanzar excepciones', () => {
-    expect(r.avisos.map((a: Aviso) => a.id_fuente)).toEqual(['151184336', '150000001', '150000002', '150000004', '4461355', '4461356', '4461357']);
-    expect(r.descartados).toEqual({ no_venta: 1, vendido: 0, fuera_de_zona: 0, no_inmueble: 0 });
+  it('cuenta lo mapeado (venta y alquiler), lo descartado por ser de otra operación y lo que no se pudo mapear, sin lanzar excepciones', () => {
+    expect(r.avisos.map((a: Aviso) => a.id_fuente)).toEqual(['151184336', '150000001', '150000002', '150000003', '150000004', '4461355', '4461356', '4461357']);
+    expect(r.avisos.filter((a: Aviso) => a.operacion === 'alquiler').map((a: Aviso) => a.id_fuente)).toEqual(['150000003']);
+    expect(r.descartados).toEqual({ otra_operacion: 0, vendido: 0, fuera_de_zona: 0, no_inmueble: 0 });
     expect(r.noMapeados).toBe(3);
   });
 
@@ -136,7 +137,7 @@ describe('Mapeo.mapearMarketplace (salida sintética de apify/facebook-marketpla
 
   it('cuenta mapeados, vendidos y no mapeables', () => {
     expect(r.avisos.map((a: Aviso) => a.id_fuente)).toEqual(['1111111111', '2222222222', '3333333333']);
-    expect(r.descartados).toEqual({ no_venta: 0, vendido: 1, fuera_de_zona: 0, no_inmueble: 0 });
+    expect(r.descartados).toEqual({ otra_operacion: 0, vendido: 1, fuera_de_zona: 0, no_inmueble: 0 });
     expect(r.noMapeados).toBe(2);
   });
 
@@ -296,7 +297,7 @@ describe('Mapeo.mapearMarketplace (salida sintética de apify/facebook-marketpla
         { marketplace_listing_title: 'Sin id' },
       ];
       const x = Mapeo.mapearItems(items, 'marketplace', ctxMkt);
-      expect(x.descartados).toEqual({ no_venta: 0, vendido: 1, fuera_de_zona: 2, no_inmueble: 1 });
+      expect(x.descartados).toEqual({ otra_operacion: 0, vendido: 1, fuera_de_zona: 2, no_inmueble: 1 });
       expect(x.avisos.map((a: Aviso) => a.id_fuente)).toEqual(['5']);
       expect(x.noMapeados).toBe(1);
       const total = x.avisos.length + x.noMapeados + Object.values(x.descartados as Record<string, number>).reduce((s, n) => s + n, 0);
@@ -361,7 +362,7 @@ describe('Apify-fuentes.buscar', () => {
     });
     expect(opciones).toEqual({ topeUsd: 0.5, maxItems: 180 });
     expect(r).toMatchObject({ estado: 'parcial', via: 'apify' });
-    expect(r.avisos).toHaveLength(7);
+    expect(r.avisos).toHaveLength(8);
     expect(r.avisos.every((a: Aviso) => a.via === 'apify' && a.actor === 'scrapers_lat/urbania-scraper' && a.fuente === 'urbania')).toBe(true);
     expect(r.mensaje).toMatch(/3 ítem\(s\) no se pudieron mapear/);
   });

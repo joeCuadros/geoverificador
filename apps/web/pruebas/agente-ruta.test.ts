@@ -53,6 +53,43 @@ describe('POST /api/agente: datos para dibujar la conversación', () => {
     expect(j.estado.ultimosAvisos).toHaveLength(2);
   });
 
+  it('los filtros de la interfaz: venta o alquiler y el tipo (incluido el cuarto) llegan como ajustes y repiten la búsqueda', async () => {
+    const base = await laBase();
+    await ingerirCorrida(
+      base,
+      [
+        aviso({ id_fuente: 'ar-alq-1', url: 'https://portal.example/inmueble/ar-alq-1', titulo: 'Departamento en alquiler en Yanahuara', operacion: 'alquiler', precio: 1500 }),
+        aviso({ id_fuente: 'ar-alq-2', url: 'https://portal.example/inmueble/ar-alq-2', titulo: 'Cuarto en alquiler en Yanahuara', operacion: 'alquiler', tipo_inmueble: 'cuarto', tipo_portal: 'Habitación', precio: 600, lat: -16.3915, lon: -71.5445 }),
+      ],
+      { ahora: AHORA, fuentes: ['urbania'], tipoCambio: null },
+    );
+    try {
+      const t1 = await (await agente({ mensaje: 'un departamento en Yanahuara' })).json();
+      expect(t1.estado.consulta).toMatchObject({ operacion: null, tipo: 'departamento' });
+      expect(t1.resultados.tarjetas.every((t: any) => t.operacion === 'venta')).toBe(true);
+      const t2 = await (await agente({ mensaje: 'Ver alquileres', estado: t1.estado, ajuste: { accion: 'poner_operacion', valor: 'alquiler' } })).json();
+      expect(t2.estado.consulta).toMatchObject({ operacion: 'alquiler', tipo: 'departamento' });
+      expect(t2.resultados.tarjetas.map((t: any) => [t.titulo, t.operacion, t.precioTexto])).toEqual([['Departamento en alquiler en Yanahuara', 'alquiler', 'S/ 1 500 al mes']]);
+      const t3 = await (await agente({ mensaje: 'Solo cuartos', estado: t2.estado, ajuste: { accion: 'poner_tipo', valor: 'cuarto' } })).json();
+      expect(t3.resultados.tarjetas.map((t: any) => t.titulo)).toEqual(['Cuarto en alquiler en Yanahuara']);
+      expect(t3.avisos).toHaveLength(1);
+      const t4 = await (await agente({ mensaje: 'Cualquier tipo', estado: t3.estado, ajuste: { accion: 'poner_tipo', valor: 'cualquiera' } })).json();
+      expect(t4.resultados.tarjetas).toHaveLength(2);
+      expect(t4.estado.consulta).toMatchObject({ operacion: 'alquiler', tipo: null, tipoCualquiera: true });
+      const t5 = await (await agente({ mensaje: 'Ver ventas', estado: t4.estado, ajuste: { accion: 'poner_operacion', valor: 'venta' } })).json();
+      expect(t5.resultados.tarjetas).toHaveLength(2);
+      expect(t5.resultados.tarjetas.every((t: any) => t.operacion === 'venta')).toBe(true);
+    } finally {
+      await base.consulta("DELETE FROM aviso WHERE id_fuente LIKE 'ar-alq-%'");
+    }
+  });
+
+  it('un ajuste de operación inventado se ignora y no rompe nada', async () => {
+    const r = await agente({ mensaje: 'hola', ajuste: { accion: 'poner_operacion', valor: 'trueque' } });
+    expect(r.status).toBe(200);
+    expect((await r.json()).tipo).toBe('info');
+  });
+
   it('un ajuste tocado en la interfaz se aplica sobre el estado del turno anterior', async () => {
     const t1 = await (await agente({ mensaje: 'un departamento en Yanahuara cerca de un colegio' })).json();
     const t2 = await (await agente({ mensaje: 'Quitar colegio', estado: t1.estado, ajuste: { accion: 'quitar_criterio', id: 'colegio' } })).json();

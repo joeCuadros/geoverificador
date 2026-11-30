@@ -7,6 +7,8 @@ import { coordenadasTexto } from './chat-formato.ts';
 import { IconoAlerta, IconoEnviar, IconoInfo, IconoMapa } from './Iconos.tsx';
 import type { Envio, EstadoDelAgente, RespuestaApi, Turno } from './chat-tipos.ts';
 import { llevarAlFinal, llevarAlInicio, llevarALaVista } from './desplazar.ts';
+import { FiltrosAvisos } from './FiltrosAvisos.tsx';
+import { filtrosDeConsulta } from './filtros-avisos.ts';
 import { MAPA_VACIO, type EstadoViaje, type PuntoElegido } from './tipos.ts';
 import './chat.css';
 
@@ -77,6 +79,8 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
   /** Lo que anuncia la región `status`: el titular de la última respuesta (o el error). */
   const [anuncio, setAnuncio] = useState('');
   const [largo, setLargo] = useState(0);
+  /** Lo que marca la barra de filtros: sale de lo que el servidor entendió en la última respuesta. */
+  const [filtros, setFiltros] = useState(() => filtrosDeConsulta(null));
   const siguiente = useRef(1);
   const estado = useRef<unknown>(null);
   const campo = useRef<HTMLInputElement>(null);
@@ -132,6 +136,8 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
   useEffect(() => {
     const ultimo = turnos[turnos.length - 1];
     if (!ultimo) return;
+    // La bienvenida no desplaza la página al cargar: en un teléfono la bajaba hasta el final y dejaba el mapa casi fuera de la pantalla.
+    if (ultimo.id === 0) return;
     if (ultimo.quien === 'agente' && ultimo.id > 0) {
       const burbuja = document.querySelector<HTMLElement>(`.chat [data-turno="${ultimo.id}"]`);
       if (burbuja) llevarAlInicio(burbuja);
@@ -182,7 +188,10 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
         const conTarjetas = Boolean(resp.resultados || resp.ficha || resp.comparacion || resp.tipo === 'vacio');
         const titular = (conTarjetas ? resp.titular : resp.texto) as string | undefined;
         if (!titular) return falla(ERROR_SIN_TITULAR);
-        if (j.estado) estado.current = j.estado;
+        if (j.estado) {
+          estado.current = j.estado;
+          setFiltros(filtrosDeConsulta(j.estado.consulta));
+        }
         const ubicados = aMarcadores(Array.isArray(resp.avisos) ? resp.avisos : []);
         // Una búsqueda (con o sin resultados) reemplaza los marcadores; un saludo, una pregunta o una ficha no los tocan.
         if (resp.tipo === 'resultado' || resp.tipo === 'vacio') onResultado(ubicados, resp.mapa ?? MAPA_VACIO);
@@ -282,6 +291,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
         {cargando && <Pensando />}
       </div>
       <div className="compositor" ref={compositor}>
+        <FiltrosAvisos operacion={filtros.operacion} tipo={filtros.tipo} deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />
         {punto && (
           <div className="punto-elegido">
             <p>

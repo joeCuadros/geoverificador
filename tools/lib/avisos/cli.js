@@ -17,7 +17,7 @@ const FORMA_ACTOR = /^[A-Za-z0-9_.-]+[~/][A-Za-z0-9_.-]+$/;
 
 class ErrorDeUso extends Error {}
 
-const CON_VALOR = new Set(['fuente', 'distrito', 'tipo', 'paginas', 'salida', 'formato', 'espera', 'perfil', 'transporte', 'tope-usd', 'max-items', 'actor', 'url-marketplace']);
+const CON_VALOR = new Set(['fuente', 'distrito', 'tipo', 'operacion', 'paginas', 'salida', 'formato', 'espera', 'perfil', 'transporte', 'tope-usd', 'max-items', 'actor', 'url-marketplace']);
 const SIN_VALOR = new Set(['con-detalles']);
 
 /** Argumentos de la línea de comandos → opciones. Lanza ErrorDeUso con un mensaje en español si algo no es válido. */
@@ -63,6 +63,14 @@ function parsearArgumentos(argv) {
     const t = crudo.tipo.trim().toLowerCase();
     tipo = t === 'todos' || t === 'todo' ? 'todos' : E.normalizarTipo(t);
     if (!tipo) throw new ErrorDeUso(`Tipo no válido: «${crudo.tipo}». Valores: ${E.TIPOS.join(', ')}, todos.`);
+  }
+
+  // Venta por omisión: es lo que el programa hacía y no duplica solicitudes ni gasto de Apify. «todas» recoge venta y alquiler.
+  let operacion = 'venta';
+  if (crudo.operacion !== undefined) {
+    const o = crudo.operacion.trim().toLowerCase();
+    operacion = o === 'todas' || o === 'todos' ? 'todas' : E.normalizarOperacion(o);
+    if (!operacion) throw new ErrorDeUso(`Operación no válida: «${crudo.operacion}». Valores: venta, alquiler, todas.`);
   }
 
   let paginas = 2;
@@ -115,6 +123,7 @@ function parsearArgumentos(argv) {
     fuentes,
     distrito: crudo.distrito !== undefined ? crudo.distrito.trim() || null : null,
     tipo,
+    operacion,
     paginas,
     salida: crudo.salida !== undefined ? crudo.salida : null,
     formato,
@@ -150,7 +159,7 @@ function exigirToken(opciones, env = process.env) {
 }
 
 function textoAyuda() {
-  return `recolectar-avisos — Reúne avisos de VENTA de inmuebles de Arequipa desde varias fuentes y los guarda en un esquema común.
+  return `recolectar-avisos — Reúne avisos de VENTA y de ALQUILER de inmuebles de Arequipa desde varias fuentes y los guarda en un esquema común.
 
 Uso:
   pnpm datos:avisos -- [opciones]
@@ -160,8 +169,12 @@ Opciones:
   --fuente <nombre|lista>   nexo, adondevivir, urbania, marketplace, o «todas» (nexo + adondevivir + urbania). Se admite una
                             lista separada por comas. Marketplace solo se usa si se pide por nombre. Por defecto: todas.
   --distrito <nombre>       Solo avisos de ese distrito de Arequipa (p. ej. «Cayma», «Cerro Colorado»). Por defecto: todos.
-  --tipo <tipo>             departamento, casa, terreno, local, oficina o «todos». Por defecto: todos
-                            (en Adondevivir y Urbania «todos» son departamento, casa y terreno).
+  --operacion <o>           venta (por defecto), alquiler o «todas» (venta y alquiler). El precio de un alquiler es el mensual. Adondevivir y Urbania
+                            solo tienen dirección de alquiler para departamento y casa (derivadas de las de venta, sin comprobar en el sitio);
+                            Nexo solo publica venta; con Marketplace y Apify el alquiler depende de la URL de búsqueda que se dé.
+  --tipo <tipo>             departamento, casa, cuarto, terreno, local, oficina o «todos». Por defecto: todos
+                            (en Adondevivir y Urbania «todos» son departamento, casa y terreno en venta, y departamento y casa en alquiler;
+                            un cuarto no tiene dirección propia en esos portales y llega por Marketplace o Apify).
   --paginas <n>             Máximo de páginas por fuente y tipo, de 1 a ${MAX_PAGINAS}. Por defecto: 2. Adondevivir y Urbania
                             solo permiten hasta 5 en su robots.txt.
   --salida <ruta>           Archivo de salida. Por defecto: data/avisos/avisos-AAAA-MM-DD.<formato>

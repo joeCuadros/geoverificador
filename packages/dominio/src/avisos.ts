@@ -2,6 +2,8 @@
  * avisos.ts — Reglas puras de la fase 3 «Avisos confiables» (sin red ni base de datos).
  *
  *   inferirTipo            3.3  tipo de un proyecto a partir de su título, marcado como inferido
+ *   normalizarOperacion    venta o alquiler a partir de como lo escribe cada portal
+ *   inferirOperacion       la operación de un aviso: su campo, su enlace o su título; null si no hay pista
  *   equivalenteEnSoles     3.4  precio original + equivalente en soles con tipo de cambio fechado; nunca inventa una cotización
  *   mismoInmueble          3.5  ¿dos avisos de portales distintos son el mismo inmueble?
  *   agruparDuplicados      3.5  grupos de avisos que son el mismo inmueble
@@ -11,7 +13,10 @@
  */
 
 export type Moneda = 'PEN' | 'USD';
-export type TipoInmueble = 'departamento' | 'casa' | 'terreno' | 'local' | 'oficina';
+export type TipoInmueble = 'departamento' | 'casa' | 'cuarto' | 'terreno' | 'local' | 'oficina';
+/** Qué se ofrece: vender o alquilar. Un alquiler lleva el precio MENSUAL; nunca se compara con un precio de venta. */
+export type Operacion = 'venta' | 'alquiler';
+export const OPERACIONES: readonly Operacion[] = ['venta', 'alquiler'];
 
 export interface AvisoRecolectado {
   fuente: string;
@@ -20,6 +25,8 @@ export interface AvisoRecolectado {
   titulo: string | null;
   tipo_inmueble: TipoInmueble | null;
   tipo_portal: string | null;
+  /** Venta o alquiler. Si falta (corridas guardadas antes de existir el alquiler), el aviso es de venta. */
+  operacion?: Operacion;
   es_proyecto: boolean;
   precio: number | null;
   precio_max: number | null;
@@ -50,6 +57,8 @@ export interface TipoCambio {
 const sinTildes = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const PATRONES_TIPO: [RegExp, TipoInmueble][] = [
+  // «3 habitaciones» o «2 cuartos» describen un departamento, no son un cuarto en alquiler: por eso se excluye lo que sigue a una cifra.
+  [/(?<!\d\s?)\b(cuartos?|habitacion(es)?)\b(?!\s+(de\s+)?(bano|servicio))/, 'cuarto'],
   [/\b(departamentos?|dptos?|deptos?|duplex|flat|penthouse|condominio|edificio|torres?|residencial)\b/, 'departamento'],
   [/\b(casas?|chalet|villas?)\b/, 'casa'],
   [/\b(terrenos?|lotes?|lotizacion|habilitacion urbana)\b/, 'terreno'],
@@ -66,6 +75,31 @@ export function inferirTipo(aviso: Pick<AvisoRecolectado, 'tipo_inmueble' | 'tit
   const texto = sinTildes(`${aviso.titulo ?? ''} ${aviso.tipo_portal ?? ''}`);
   const hallados = new Set(PATRONES_TIPO.filter(([p]) => p.test(texto)).map(([, t]) => t));
   return hallados.size === 1 ? { tipo: [...hallados][0], inferido: true } : { tipo: null, inferido: false };
+}
+
+const PATRON_ALQUILER = /\b(alquiler(es)?|alquilar|alquila|arriendo|arrendar|renta|rentar|rent(al)?)\b/;
+const PATRON_TEMPORAL = /\b(temporal|temporada|vacacional)\b/;
+const PATRON_VENTA = /\b(venta|vender|vende|vendo|comprar|compra|sale|sell|buy)\b/;
+
+/**
+ * «venta» o «alquiler» desde el texto de un portal («En venta», «Alquiler», «arriendo», «rent»). null si no se reconoce, si es «alquiler temporal» o si el texto
+ * dice las dos cosas («se vende o alquila»): no se adivina.
+ */
+export function normalizarOperacion(valor: unknown): Operacion | null {
+  if (typeof valor !== 'string') return null;
+  const t = sinTildes(valor).trim();
+  if (!t || PATRON_TEMPORAL.test(t)) return null;
+  const alquiler = PATRON_ALQUILER.test(t);
+  const venta = PATRON_VENTA.test(t);
+  return alquiler === venta ? null : alquiler ? 'alquiler' : 'venta';
+}
+
+/**
+ * La operación de un aviso. Manda el campo; si no hay, el enlace (los portales la ponen en la dirección: «…-en-alquiler-…») y luego el título.
+ * Sin ninguna pista devuelve null: no se adivina.
+ */
+export function inferirOperacion(a: { operacion?: unknown; url?: string | null; titulo?: string | null }): Operacion | null {
+  return normalizarOperacion(a.operacion) ?? normalizarOperacion(a.url) ?? normalizarOperacion(a.titulo);
 }
 
 /** Antigüedad máxima de la cotización respecto del día en que se vio el aviso. */
@@ -94,6 +128,8 @@ export interface AvisoComparable {
   id: number | string;
   fuente: string;
   tipo: string | null;
+  /** Por omisión, venta. */
+  operacion?: Operacion;
   esProyecto: boolean;
   precioPen: number | null;
   areaM2: number | null;
@@ -139,6 +175,7 @@ export const DUPLICADO = { precio: 0.02, area: 0.03, distanciaM: 100, titulo: 0.
 export function mismoInmueble(a: AvisoComparable, b: AvisoComparable): boolean {
   if (a.fuente === b.fuente || a.esProyecto || b.esProyecto) return false;
   if (!a.tipo || a.tipo !== b.tipo) return false;
+  if ((a.operacion ?? 'venta') !== (b.operacion ?? 'venta')) return false;
   if (a.precioPen === null || b.precioPen === null || a.areaM2 === null || b.areaM2 === null) return false;
   if (!cerca(a.precioPen, b.precioPen, DUPLICADO.precio) || !cerca(a.areaM2, b.areaM2, DUPLICADO.area)) return false;
   if (a.dormitorios !== null && b.dormitorios !== null && a.dormitorios !== b.dormitorios) return false;
@@ -203,6 +240,7 @@ export function motivoDescarte(a: AvisoRecolectado): string | null {
   if (!/^https?:\/\//i.test(a.url)) return 'enlace no válido';
   if (a.lat !== null && a.lon !== null && !enArequipa(a.lat, a.lon)) return 'coordenada fuera de Arequipa';
   if (a.precio !== null && a.moneda === null) return 'precio sin moneda';
+  if (a.operacion !== undefined && !OPERACIONES.includes(a.operacion)) return 'operación desconocida';
   return null;
 }
 

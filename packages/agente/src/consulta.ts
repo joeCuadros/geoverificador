@@ -4,16 +4,23 @@
  * `interpretar` es el intérprete de reglas: entiende frases en español con patrones explícitos. Sirve sin modelo de lenguaje (modo «reglas»),
  * es la línea base de la evaluación (tarea 6.6) y valida lo que proponga un modelo. `loQueFalta` decide la única pregunta de aclaración (6.3).
  */
+import type { Operacion } from '@geoverificador/dominio/avisos';
 import { normalizar } from '@geoverificador/dominio/texto';
 import type { CriterioPedido, IdCriterio } from './criterios.ts';
 import { distancia } from './difuso.ts';
 
 export type Intencion = 'buscar_avisos' | 'buscar_zonas' | 'comparar' | 'verificar_punto' | 'fuente' | 'saludo' | 'otra';
 export type Moneda = 'PEN' | 'USD';
+export type { Operacion };
 
 export interface Consulta {
   intencion: Intencion;
-  tipo: 'departamento' | 'casa' | 'terreno' | 'local' | 'oficina' | null;
+  tipo: 'departamento' | 'casa' | 'cuarto' | 'terreno' | 'local' | 'oficina' | null;
+  /**
+   * Venta o alquiler. null: la persona no lo dijo y se busca venta (un alquiler se paga por mes: su precio no se compara con el de una venta).
+   * El tope de precio es de esta operación: al cambiar de operación se quita.
+   */
+  operacion: Operacion | null;
   precioMax: number | null;
   moneda: Moneda | null;
   distrito: string | null;
@@ -37,7 +44,7 @@ export interface Consulta {
 }
 
 export const CONSULTA_VACIA: Consulta = {
-  intencion: 'otra', tipo: null, precioMax: null, moneda: null, distrito: null, dormitoriosMin: null, areaMinM2: null, criterios: [], trabajoLugar: null, sinTrasbordo: false, lugarCerca: null, noDisponible: [], tema: null, avisos: [], tipoCualquiera: false, posiciones: [],
+  intencion: 'otra', tipo: null, operacion: null, precioMax: null, moneda: null, distrito: null, dormitoriosMin: null, areaMinM2: null, criterios: [], trabajoLugar: null, sinTrasbordo: false, lugarCerca: null, noDisponible: [], tema: null, avisos: [], tipoCualquiera: false, posiciones: [],
 };
 
 const NUMEROS: Record<string, number> = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, quince: 15, veinte: 20, treinta: 30 };
@@ -55,13 +62,30 @@ const METROS_POR_MINUTO_A_PIE = 1.07 * 60;
 const METROS_POR_CUADRA = 100;
 
 export const TIPOS: [RegExp, Consulta['tipo'], string | null][] = [
-  [/\b(departamentos?|apartamentos?|depas?|dptos?|deptos?|flat|duplex|minidepartamento|mini departamento)\b/, 'departamento', null],
-  [/\b(cuartos?|habitacion(es)?|monoambiente)\b(?! (dormitorios|de bano))/, 'departamento', 'cuartos en alquiler (solo hay avisos de venta; busqué departamentos)'],
+  [/\b(departamentos?|apartamentos?|depas?|dptos?|deptos?|flat|duplex|minidepartamento|mini departamento|monoambiente)\b/, 'departamento', null],
   [/\b(casas?|chalet)\b/, 'casa', null],
   [/\b(terrenos?|lotes?)\b/, 'terreno', null],
   [/\b(local(es)? comercial(es)?|locales?|tienda)\b/, 'local', null],
   [/\b(oficinas?)\b/, 'oficina', null],
+  // El cuarto va al final: «una casa con un cuarto de servicio» es una casa. «3 habitaciones» o «2 cuartos» son dormitorios (los quita interpretar antes de buscar el tipo).
+  [/\b(cuartos?|habitacion(es)?)\b(?! (dormitorios|de bano|de servicio|de lavanderia))/, 'cuarto', null],
 ];
+
+/** Cantidad + dormitorios («3 habitaciones», «2 cuartos», «un dormitorio»): cuenta de dormitorios, no el tipo cuarto. En singular, «un cuarto» sí es el tipo. */
+const CANTIDAD_DE_DORMITORIOS = /\b(\d+|un|una|dos|tres|cuatro|cinco|seis) (dormitorios?|habitaciones|cuartos|dorm)\b/g;
+
+const PATRON_ALQUILER = /\b(alquil\w*|arriend\w*|arrend\w*|rentar|renta|rent)\b/;
+const PATRON_VENTA = /\b(venta|vender|vendo|vende|comprar|compra|adquirir)\b/;
+
+/** Venta o alquiler dicho en una frase ya normalizada; null si no lo dice o si dice las dos cosas. */
+export function leerOperacion(t: string): Operacion | null {
+  const alquiler = PATRON_ALQUILER.test(t);
+  const venta = PATRON_VENTA.test(t);
+  return alquiler === venta ? null : alquiler ? 'alquiler' : 'venta';
+}
+
+/** El monto más chico que se toma por un tope de precio: 5 000 en una venta (para no tomar «200 m2»); 100 en un alquiler, que se paga por mes. */
+export const precioMinimo = (operacion: Operacion | null): number => (operacion === 'alquiler' ? 100 : 5000);
 
 export const CRITERIOS_TEXTO: [RegExp, IdCriterio][] = [
   [/\b(mall|malls|centros? comercial(es)?|shopping)\b/, 'mall'],
@@ -136,7 +160,7 @@ export function leerLugarDeTrabajo(crudo: string): string | null {
  * Interpreta una frase. `ctx.distritos`: nombres de los distritos (como en el archivo de límites). `ctx.previa`: la consulta que se está
  * completando; `ctx.pendiente`: lo que se le preguntó a la persona en el turno anterior (su respuesta llena ese campo).
  */
-export function interpretar(crudo: string, ctx: { distritos?: string[]; previa?: Consulta | null; pendiente?: Faltante | null } = {}): Consulta {
+export function interpretar(crudo: string, ctx: { distritos?: string[]; previa?: Consulta | null; pendiente?: Faltante | null; operacion?: Operacion | null } = {}): Consulta {
   const t = normalizarFrase(crudo);
   const previa = ctx.previa ?? null;
 
@@ -160,8 +184,12 @@ export function interpretar(crudo: string, ctx: { distritos?: string[]; previa?:
   const c: Consulta = { ...CONSULTA_VACIA, criterios: [], noDisponible: [], avisos: [] };
   if (!t) return c;
 
+  c.operacion = leerOperacion(t);
+  const sinDormitorios = t.replace(CANTIDAD_DE_DORMITORIOS, ' ');
   for (const [patron, tipo, nota] of TIPOS) {
-    if (!patron.test(t)) continue;
+    if (!patron.test(sinDormitorios)) continue;
+    // «compara el segundo y el cuarto» habla de la lista, no de un tipo de inmueble.
+    if (tipo === 'cuarto' && ES_COMPARAR.test(t)) continue;
     c.tipo = tipo;
     if (nota) c.noDisponible.push(nota);
     break;
@@ -170,9 +198,13 @@ export function interpretar(crudo: string, ctx: { distritos?: string[]; previa?:
   // Precio: solo si hay una palabra de precio cerca, para no tomar «200 m2» por un monto.
   const frasePrecio = /\b(?:no cueste mas de|no pase de|no mas de|cueste menos de|menos de|hasta|maximo(?: de)?|presupuesto(?: de)?|tope(?: de)?|por debajo de|que cueste|precio(?: de)?)\s+((?:s |us |usd |\$ ?)?[a-z0-9 .,]{2,30})/.exec(t);
   const candidatos = [frasePrecio?.[1], /\b(?:s |us |usd )\d[\dp]*(?: ?mil| millon(?:es)?)?/.exec(t)?.[0], /\b\d[\dp]*(?: ?mil| millon(?:es)?)? ?(?:soles|dolares)\b/.exec(t)?.[0], /\bmedio millon\b/.exec(t)?.[0], /\b\d[\dp]* millon(?:es)?\b/.exec(t)?.[0]];
+  // La renta mensual es de tres o cuatro cifras («hasta 800 soles»): solo se lee si hay una moneda, para no tomar «200 m2» por un monto.
+  const operacion = c.operacion ?? ctx.operacion ?? null;
+  const minimo = precioMinimo(operacion);
   for (const cand of candidatos) {
-    const monto = cand ? leerMonto(cand) : null;
-    if (monto && monto >= 5000) {
+    let monto = cand ? leerMonto(cand) : null;
+    if (monto === null && cand && operacion === 'alquiler' && leerMoneda(crudo) !== null) monto = Number(/\b(\d{3,4})\b(?! ?(?:m2|m 2|metros))/.exec(cand)?.[1]) || null;
+    if (monto && monto >= minimo) {
       c.precioMax = monto;
       break;
     }
@@ -230,7 +262,7 @@ export function interpretar(crudo: string, ctx: { distritos?: string[]; previa?:
     c.tema = c.criterios[0]?.id ?? (/\bprecio|aviso/.test(t) ? 'avisos' : /\bzonific/.test(t) ? 'zona_comercio' : /\bruta|combi|bus/.test(t) ? 'trabajo' : null);
   } else if (ES_PUNTO.test(t) && !c.tipo && c.precioMax === null) c.intencion = 'verificar_punto';
   else if (/\b(zonas?|sectores?|barrios?|donde (puedo |me conviene |conviene )?vivir|en que parte)\b/.test(t) && !c.tipo && c.precioMax === null) c.intencion = 'buscar_zonas';
-  else if (c.tipo || c.precioMax !== null || c.dormitoriosMin !== null || /\b(avisos?|comprar|venta|vendo|vende|busco|quiero|necesito)\b/.test(t)) c.intencion = c.tipo || c.precioMax !== null || c.criterios.length ? 'buscar_avisos' : 'otra';
+  else if (c.tipo || c.precioMax !== null || c.dormitoriosMin !== null || /\b(avisos?|comprar|venta|vendo|vende|alquil\w*|arriend\w*|rentar|busco|quiero|necesito)\b/.test(t)) c.intencion = c.tipo || c.precioMax !== null || c.criterios.length || c.operacion ? 'buscar_avisos' : 'otra';
   else if (c.criterios.length) c.intencion = 'buscar_zonas';
   return c;
 }
@@ -251,7 +283,7 @@ export function loQueFalta(c: Consulta): Faltante | null {
 }
 
 export const PREGUNTA: Record<Faltante, string> = {
-  tipo: '¿Qué tipo de inmueble buscas: departamento, casa, terreno, local u oficina?',
+  tipo: '¿Qué tipo de inmueble buscas: departamento, casa, cuarto, terreno, local u oficina?',
   trabajo: '¿Dónde queda tu trabajo? Dime un lugar conocido o una dirección (por ejemplo, «Parque Industrial» o «cerca de la UNSA»).',
   moneda: '¿El precio máximo es en soles o en dólares?',
   precio: '¿Hasta cuánto quieres pagar? Por ejemplo: «400 mil soles» o «90 mil dólares».',

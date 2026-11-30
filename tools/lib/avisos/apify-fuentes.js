@@ -17,7 +17,7 @@
 const Mapeo = require('./apify-mapeo.js');
 const Adondevivir = require('./fuentes/adondevivir.js');
 const Urbania = require('./fuentes/urbania.js');
-const { TIPOS_TODOS } = require('./fuentes/navent.js');
+const { operacionesDe, tiposDe } = require('./fuentes/navent.js');
 
 const ACTORES_POR_DEFECTO = {
   urbania: 'scrapers_lat/urbania-scraper',
@@ -48,8 +48,8 @@ const NAVENT = { urbania: Urbania, adondevivir: Adondevivir };
 const BASES = { urbania: 'https://urbania.pe', adondevivir: 'https://www.adondevivir.com' };
 
 const MENSAJE_URL_MARKETPLACE =
-  'Marketplace con Apify necesita la URL de la búsqueda de inmuebles en venta de su ciudad. Ábrala en el navegador (ubicación y categoría ' +
-  '«Propiedades en venta» ya elegidas, algo como https://www.facebook.com/marketplace/<ciudad>/propertyforsale) y pásela con ' +
+  'Marketplace con Apify necesita la URL de la búsqueda de inmuebles de su ciudad, en venta o en alquiler (una por corrida; con alquiler, pase --operacion alquiler). Ábrala en el navegador (ubicación y categoría ' +
+  '«Propiedades en venta» o «Propiedades en alquiler» ya elegidas, algo como https://www.facebook.com/marketplace/<ciudad>/propertyforsale) y pásela con ' +
   '--url-marketplace <url> o en la variable de entorno MARKETPLACE_URL. No se adivina ninguna ubicación.';
 
 function esUrlFacebook(u) {
@@ -68,6 +68,9 @@ async function buscar(nombre, filtros, ctx) {
   const log = ctx.log || (() => {});
   const actor = a.actores[nombre];
   const resultado = (estado, mensaje, avisos = []) => ({ estado, mensaje, avisos, paginas: 0, via: 'apify' });
+  const operaciones = operacionesDe(filtros.operacion);
+  // Si la búsqueda fue de una sola operación, los ítems sin operación propia toman esa.
+  const operacionBusqueda = operaciones.length === 1 ? operaciones[0] : null;
 
   let input;
   let maxItems;
@@ -78,11 +81,12 @@ async function buscar(nombre, filtros, ctx) {
     maxItems = a.maxItems || ctx.paginas * AVISOS_POR_PAGINA;
     input = { startUrls: [{ url: a.urlMarketplace }], resultsLimit: maxItems, includeListingDetails: Boolean(a.detalles) };
   } else {
-    const tipos = !filtros.tipo || filtros.tipo === 'todos' ? TIPOS_TODOS : [filtros.tipo];
-    const urls = tipos.map((tipo) => NAVENT[nombre].construirUrl({ tipo, distrito: filtros.distrito, pagina: 1 })).filter(Boolean);
-    if (urls.length === 0) return resultado('omitido', `${nombre} no tiene el tipo «${filtros.tipo}»`);
+    // Las mismas URL que arman los adaptadores directos, por operación y tipo (los tipos sin dirección de alquiler no se piden).
+    const pares = operaciones.flatMap((operacion) => tiposDe(filtros.tipo, operacion).map((tipo) => ({ tipo, operacion })));
+    const urls = pares.map(({ tipo, operacion }) => NAVENT[nombre].construirUrl({ tipo, operacion, distrito: filtros.distrito, pagina: 1 })).filter(Boolean);
+    if (urls.length === 0) return resultado('omitido', `${nombre} no tiene el tipo «${filtros.tipo}»${operaciones.length === 1 && operaciones[0] === 'alquiler' ? ' en alquiler' : ''}`);
     maxItems = a.maxItems || ctx.paginas * AVISOS_POR_PAGINA * urls.length;
-    if (tipos.length === 1) tipoBusqueda = tipos[0];
+    if (new Set(pares.map((x) => x.tipo)).size === 1) tipoBusqueda = pares[0].tipo;
     input = { startUrls: urls.map((url) => ({ url })), maxListings: maxItems, withDetails: Boolean(a.detalles) };
   }
 
@@ -94,9 +98,9 @@ async function buscar(nombre, filtros, ctx) {
     return resultado('error', err.message);
   }
 
-  const mapeado = Mapeo.mapearItems(items, nombre === 'marketplace' ? 'marketplace' : 'scrapers_lat', { fuente: nombre, base: BASES[nombre], actor, distritosConocidos: ctx.distritosConocidos, ahora: ctx.ahora, tipoBusqueda });
+  const mapeado = Mapeo.mapearItems(items, nombre === 'marketplace' ? 'marketplace' : 'scrapers_lat', { fuente: nombre, base: BASES[nombre], actor, distritosConocidos: ctx.distritosConocidos, ahora: ctx.ahora, tipoBusqueda, operacionBusqueda });
   const notas = [`ejecución de Apify: ${items.length} ítem(s) recibidos`];
-  if (mapeado.descartados.no_venta) notas.push(`${mapeado.descartados.no_venta} no eran de venta y se descartaron`);
+  if (mapeado.descartados.otra_operacion) notas.push(`${mapeado.descartados.otra_operacion} no eran de venta ni de alquiler y se descartaron`);
   if (mapeado.descartados.vendido) notas.push(`${mapeado.descartados.vendido} ya vendidos se descartaron`);
   if (mapeado.descartados.fuera_de_zona) notas.push(`${mapeado.descartados.fuera_de_zona} fuera de la zona (Arequipa) se descartaron`);
   if (mapeado.descartados.no_inmueble) notas.push(`${mapeado.descartados.no_inmueble} no eran inmuebles y se descartaron`);

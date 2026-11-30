@@ -62,7 +62,7 @@ export function crearProveedorGemini(o: OpcionesGemini): Proveedor {
       try {
         const cuerpo = {
           systemInstruction: { parts: [{ text: INSTRUCCIONES }] },
-          contents: [{ role: 'user', parts: [{ text: JSON.stringify({ QUESTION: mensaje.slice(0, 600), UNDERSTOOD: { tipo: consulta.tipo, distrito: consulta.distrito, criterios: consulta.criterios.map((c) => c.id) }, FACTS: hechosDe(salidas), DRAFT: borrador }) }] }],
+          contents: [{ role: 'user', parts: [{ text: JSON.stringify({ QUESTION: mensaje.slice(0, 600), UNDERSTOOD: { tipo: consulta.tipo, operacion: consulta.operacion, distrito: consulta.distrito, criterios: consulta.criterios.map((c) => c.id) }, FACTS: hechosDe(salidas), DRAFT: borrador }) }] }],
           generationConfig: { temperature: 0.2, maxOutputTokens: 160 },
         };
         const r = await llamar(`${URL_BASE}/${modelo}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': o.clave }, body: JSON.stringify(cuerpo), signal: control.signal });

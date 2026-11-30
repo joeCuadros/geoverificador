@@ -197,3 +197,73 @@ describe('geocodificación', () => {
     expect(textoDeAviso({ direccion: null, zona: null, distrito: 'CAYMA' })).toBeNull();
   });
 });
+
+describe('operación: venta y alquiler, y el tipo cuarto', () => {
+  const HOY = new Date('2026-12-15T10:00:00.000Z');
+  const alquiler = (extra: Partial<AvisoRecolectado> = {}) => aviso({ operacion: 'alquiler', titulo: 'Departamento en alquiler en Cayma', precio: 1800, moneda: 'PEN', distrito: 'CAYMA', area_construida_m2: 70, area_total_m2: 70, ...extra });
+
+  it('guarda la operación; un aviso sin ella es de venta', async () => {
+    const v = aviso({ distrito: 'CAYMA' });
+    const a = alquiler();
+    await ingerirCorrida(base, [v, a], { ahora: HOY, fuentes: ['urbania'], tipoCambio: null });
+    const filas = await base.consulta('SELECT id_fuente, operacion FROM aviso WHERE id_fuente = ANY ($1::text[])', [[v.id_fuente, a.id_fuente]]);
+    expect(Object.fromEntries(filas.map((f) => [f.id_fuente, f.operacion]))).toEqual({ [v.id_fuente]: 'venta', [a.id_fuente]: 'alquiler' });
+  });
+
+  it('la base no admite otra operación', async () => {
+    await expect(base.consulta("UPDATE aviso SET operacion = 'trueque' WHERE id = (SELECT min(id) FROM aviso)")).rejects.toThrow();
+  });
+
+  it('buscarAvisos filtra por operación y devuelve la de cada aviso', async () => {
+    const v = aviso({ distrito: 'SACHACA', precio: 300000 });
+    const a = alquiler({ distrito: 'SACHACA', precio: 1500, lat: -16.4, lon: -71.55 });
+    await ingerirCorrida(base, [v, a], { ahora: HOY, fuentes: ['urbania'], tipoCambio: null });
+    const solo = async (operacion?: 'venta' | 'alquiler') => (await buscarAvisos(base, { publicar: 'todas', distrito: 'SACHACA', operacion, limite: 200 })).avisos;
+    expect((await solo('alquiler')).map((x) => [x.url, x.operacion])).toEqual([[a.url, 'alquiler']]);
+    expect((await solo('venta')).map((x) => [x.url, x.operacion])).toEqual([[v.url, 'venta']]);
+    expect((await solo()).map((x) => x.operacion).sort()).toEqual(['alquiler', 'venta']);
+  });
+
+  it('el tope de precio vale dentro de su operación: la renta mensual no se compara con una venta', async () => {
+    const v = aviso({ distrito: 'SOCABAYA', precio: 300000 });
+    const a = alquiler({ distrito: 'SOCABAYA', precio: 1500 });
+    await ingerirCorrida(base, [v, a], { ahora: HOY, fuentes: ['urbania'], tipoCambio: null });
+    const hallados = (await buscarAvisos(base, { publicar: 'todas', distrito: 'SOCABAYA', operacion: 'alquiler', precioMaxPen: 2000 })).avisos;
+    expect(hallados.map((x) => x.url)).toEqual([a.url]);
+    expect((await buscarAvisos(base, { publicar: 'todas', distrito: 'SOCABAYA', operacion: 'venta', precioMaxPen: 2000 })).avisos).toEqual([]);
+  });
+
+  it('filtra por varios tipos a la vez y reconoce el cuarto', async () => {
+    const dep = alquiler({ distrito: 'MIRAFLORES', tipo_inmueble: 'departamento' });
+    const cuarto = alquiler({ distrito: 'MIRAFLORES', tipo_inmueble: 'cuarto', tipo_portal: 'Habitación', titulo: 'Cuarto amoblado', precio: 600, area_construida_m2: 14, area_total_m2: 14, dormitorios: 1 });
+    const casa = alquiler({ distrito: 'MIRAFLORES', tipo_inmueble: 'casa', precio: 2500, area_construida_m2: 180, area_total_m2: 180 });
+    await ingerirCorrida(base, [dep, cuarto, casa], { ahora: HOY, fuentes: ['urbania'], tipoCambio: null });
+    const tipos = async (tipo: string | string[] | null) => (await buscarAvisos(base, { publicar: 'todas', distrito: 'MIRAFLORES', operacion: 'alquiler', tipo, limite: 200 })).avisos.map((x) => x.tipo).sort();
+    expect(await tipos('cuarto')).toEqual(['cuarto']);
+    expect(await tipos(['casa', 'cuarto'])).toEqual(['casa', 'cuarto']);
+    expect(await tipos([])).toEqual(['casa', 'cuarto', 'departamento']);
+    expect(await tipos(null)).toEqual(['casa', 'cuarto', 'departamento']);
+  });
+
+  it('el título de un proyecto que dice «cuarto» se infiere como cuarto', async () => {
+    const a = alquiler({ distrito: 'PAUCARPATA', tipo_inmueble: null, titulo: 'Cuarto independiente en Paucarpata', tipo_portal: null });
+    await ingerirCorrida(base, [a], { ahora: HOY, fuentes: ['urbania'], tipoCambio: null });
+    expect((await base.consulta('SELECT tipo_inmueble, tipo_inferido FROM aviso WHERE id_fuente = $1', [a.id_fuente]))[0]).toMatchObject({ tipo_inmueble: 'cuarto', tipo_inferido: true });
+  });
+
+  it('un alquiler y una venta parecidos no se toman por el mismo inmueble', async () => {
+    const v = aviso({ fuente: 'urbania', distrito: 'JACOBO HUNTER', precio: 1800, area_construida_m2: 70, area_total_m2: 70, lat: -16.43, lon: -71.55 });
+    const a = alquiler({ fuente: 'adondevivir', url: 'https://www.adondevivir.com/propiedades/prueba-alquiler', distrito: 'JACOBO HUNTER', precio: 1800, lat: -16.43, lon: -71.55 });
+    await ingerirCorrida(base, [v, a], { ahora: HOY, fuentes: ['urbania', 'adondevivir'], tipoCambio: null });
+    const hallados = (await buscarAvisos(base, { publicar: 'todas', distrito: 'JACOBO HUNTER', limite: 200 })).avisos;
+    expect(hallados).toHaveLength(2);
+    for (const x of hallados) expect(x.tambienEn).toEqual([]);
+  });
+
+  it('una nueva corrida conserva la operación del aviso y la actualiza si el portal la cambia', async () => {
+    const a = alquiler({ distrito: 'TIABAYA' });
+    await ingerirCorrida(base, [a], { ahora: HOY, fuentes: ['urbania'], tipoCambio: null });
+    await ingerirCorrida(base, [{ ...a, operacion: 'venta', precio: 250000 }], { ahora: new Date('2026-12-16T10:00:00.000Z'), fuentes: ['urbania'], tipoCambio: null });
+    expect((await base.consulta('SELECT operacion FROM aviso WHERE id_fuente = $1', [a.id_fuente]))[0].operacion).toBe('venta');
+  });
+});

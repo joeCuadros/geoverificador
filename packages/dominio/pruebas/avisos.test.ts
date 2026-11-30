@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agruparDuplicados, enArequipa, equivalenteEnSoles, inferirTipo, mismoInmueble, motivoDescarte, parecidoDeTitulos, resumirCorrida, type AvisoComparable, type AvisoRecolectado } from '../src/avisos.ts';
+import { agruparDuplicados, enArequipa, equivalenteEnSoles, inferirOperacion, inferirTipo, mismoInmueble, motivoDescarte, normalizarOperacion, parecidoDeTitulos, resumirCorrida, type AvisoComparable, type AvisoRecolectado } from '../src/avisos.ts';
 import { decirDistancia, decirSoles, lista, normalizar } from '../src/texto.ts';
 
 const TC = { fecha: '2026-11-12', venta: 3.75, fuente: 'prueba' };
@@ -17,6 +17,31 @@ describe('inferirTipo (3.3)', () => {
     expect(inferirTipo({ tipo_inmueble: null, titulo: 'Casas y departamentos en Sachaca', tipo_portal: null })).toEqual({ tipo: null, inferido: false });
     expect(inferirTipo({ tipo_inmueble: null, titulo: 'Proyecto Altos del Misti', tipo_portal: null })).toEqual({ tipo: null, inferido: false });
     expect(inferirTipo({ tipo_inmueble: null, titulo: null, tipo_portal: null }).tipo).toBeNull();
+  });
+});
+
+describe('inferirTipo con cuartos', () => {
+  it('reconoce un cuarto o una habitación en alquiler por el título', () => {
+    expect(inferirTipo({ tipo_inmueble: null, titulo: 'Cuarto amoblado en Cayma', tipo_portal: null })).toEqual({ tipo: 'cuarto', inferido: true });
+    expect(inferirTipo({ tipo_inmueble: null, titulo: 'Habitación independiente cerca de la UNSA', tipo_portal: null })).toEqual({ tipo: 'cuarto', inferido: true });
+  });
+  it('no toma por cuarto «3 habitaciones» de un departamento', () => {
+    expect(inferirTipo({ tipo_inmueble: null, titulo: 'Departamento de 3 habitaciones en Yanahuara', tipo_portal: null })).toEqual({ tipo: 'departamento', inferido: true });
+  });
+});
+
+describe('normalizarOperacion e inferirOperacion', () => {
+  it('normaliza los nombres de operación de los portales', () => {
+    for (const v of ['venta', 'Venta', 'en venta', 'sale', 'comprar']) expect(normalizarOperacion(v)).toBe('venta');
+    for (const v of ['alquiler', 'Alquiler', 'en alquiler', 'arriendo', 'renta', 'rent', 'alquilar']) expect(normalizarOperacion(v)).toBe('alquiler');
+    for (const v of ['', 'otra cosa', null, undefined, 3]) expect(normalizarOperacion(v)).toBeNull();
+  });
+  it('infiere la operación del campo, de la URL o del título, y no adivina', () => {
+    expect(inferirOperacion({ operacion: 'alquiler', url: 'https://x.pe/venta/1', titulo: null })).toBe('alquiler');
+    expect(inferirOperacion({ operacion: null, url: 'https://www.adondevivir.com/propiedades/clasificado/alclapin-departamento-en-alquiler-1.html', titulo: null })).toBe('alquiler');
+    expect(inferirOperacion({ operacion: null, url: 'https://urbania.pe/inmueble/departamento-en-venta-9', titulo: null })).toBe('venta');
+    expect(inferirOperacion({ operacion: null, url: 'https://x.pe/1', titulo: 'Se alquila cuarto' })).toBe('alquiler');
+    expect(inferirOperacion({ operacion: null, url: 'https://x.pe/1', titulo: 'Departamento' })).toBeNull();
   });
 });
 
@@ -70,6 +95,12 @@ describe('mismoInmueble y agruparDuplicados (3.5)', () => {
     expect([...grupos.entries()].sort()).toEqual([[10, 10], [11, 10], [12, 10]]);
     expect(agruparDuplicados([])).toEqual(new Map());
   });
+  it('un alquiler y una venta nunca son el mismo inmueble', () => {
+    const b = c({ id: 2, fuente: 'adondevivir', operacion: 'alquiler' });
+    expect(mismoInmueble(c({}), b)).toBe(false);
+    expect(mismoInmueble(c({ operacion: 'venta' }), c({ id: 2, fuente: 'adondevivir', operacion: 'venta' }))).toBe(true);
+    expect(mismoInmueble(c({ operacion: 'alquiler' }), c({ id: 2, fuente: 'adondevivir', operacion: 'alquiler' }))).toBe(true);
+  });
   it('parecido de títulos', () => {
     expect(parecidoDeTitulos('Vendo lindo departamento en Cayma', 'Departamento Cayma')).toBe(1);
     expect(parecidoDeTitulos('Casa', null)).toBe(0);
@@ -88,6 +119,8 @@ describe('reporte de corrida (3.8)', () => {
     expect(motivoDescarte(r({ url: 'ftp://x' }))).toBe('enlace no válido');
     expect(motivoDescarte(r({ lat: 25.7, lon: -80.2 }))).toBe('coordenada fuera de Arequipa');
     expect(motivoDescarte(r({ moneda: null }))).toBe('precio sin moneda');
+    expect(motivoDescarte(r({ operacion: 'alquiler' }))).toBeNull();
+    expect(motivoDescarte(r({ operacion: 'trueque' as never }))).toBe('operación desconocida');
     expect(enArequipa(-16.4, -71.54)).toBe(true);
   });
   it('cuenta recibidos, descartados, sin coordenadas, sin distrito y por fuente', () => {

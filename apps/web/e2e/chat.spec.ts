@@ -11,7 +11,7 @@ test.describe('chat', () => {
 
   test('un saludo recibe la explicación de lo que el asistente puede hacer', async ({ page }) => {
     const r = await preguntar(page, 'hola');
-    await expect(r).toContainText('Puedo buscar avisos de venta en Arequipa');
+    await expect(r).toContainText('Puedo buscar avisos de venta y de alquiler en Arequipa');
     await expect(page.locator('.burbuja-yo').last()).toHaveText(/hola/);
     await expect(page.locator('.avisos-mapa')).toHaveCount(0);
   });

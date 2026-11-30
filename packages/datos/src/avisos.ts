@@ -13,6 +13,7 @@ import {
   resumirCorrida,
   type AvisoComparable,
   type AvisoRecolectado,
+  type Operacion,
   type ReporteCorrida,
   type TipoCambio,
 } from '@geoverificador/dominio/avisos';
@@ -102,12 +103,12 @@ export async function ingerirCorrida(base: Base, recibidos: AvisoRecolectado[], 
       const valores = [
         a.url, a.titulo, tipo, inferido, a.tipo_portal, a.es_proyecto, a.precio, a.precio_max, a.moneda, pen.precioPen, pen.tipoCambio, pen.tipoCambioFecha,
         a.area_total_m2, a.area_construida_m2, a.dormitorios, a.dormitorios_max, a.banos, a.estacionamientos, a.distrito, a.zona, a.direccion,
-        punto?.lon ?? null, punto?.lat ?? null, punto?.origen ?? null, u?.precisionM ?? null, a.fecha_publicacion, ahora, corridaId,
+        punto?.lon ?? null, punto?.lat ?? null, punto?.origen ?? null, u?.precisionM ?? null, a.fecha_publicacion, ahora, corridaId, a.operacion === 'alquiler' ? 'alquiler' : 'venta',
       ];
       const columnas = `url = $3, titulo = $4, tipo_inmueble = $5, tipo_inferido = $6, tipo_portal = $7, es_proyecto = $8, precio = $9, precio_max = $10, moneda = $11, precio_pen = $12,
         tipo_cambio = $13, tipo_cambio_fecha = $14, area_total_m2 = $15, area_construida_m2 = $16, dormitorios = $17, dormitorios_max = $18, banos = $19, estacionamientos = $20,
         distrito = $21, zona = $22, direccion = $23, punto = CASE WHEN $24::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($24::float8, $25::float8), 4326) END,
-        origen_coordenada = $26, precision_m = $27, fecha_publicacion = $28, ultima_vez_visto = $29, corrida_id = $30, estado = 'vigente', caido_en = NULL`;
+        origen_coordenada = $26, precision_m = $27, fecha_publicacion = $28, ultima_vez_visto = $29, corrida_id = $30, operacion = $31, estado = 'vigente', caido_en = NULL`;
       let id: number;
       if (previo) {
         id = Number(previo.id);
@@ -116,9 +117,9 @@ export async function ingerirCorrida(base: Base, recibidos: AvisoRecolectado[], 
       } else {
         const ins = `INSERT INTO aviso (fuente_id, id_fuente, url, titulo, tipo_inmueble, tipo_inferido, tipo_portal, es_proyecto, precio, precio_max, moneda, precio_pen, tipo_cambio, tipo_cambio_fecha,
             area_total_m2, area_construida_m2, dormitorios, dormitorios_max, banos, estacionamientos, distrito, zona, direccion, punto, origen_coordenada, precision_m, fecha_publicacion,
-            primera_vez_visto, ultima_vez_visto, corrida_id)
+            primera_vez_visto, ultima_vez_visto, corrida_id, operacion)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-            CASE WHEN $24::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($24::float8, $25::float8), 4326) END, $26, $27, $28, $29, $29, $30) RETURNING id`;
+            CASE WHEN $24::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($24::float8, $25::float8), 4326) END, $26, $27, $28, $29, $29, $30, $31) RETURNING id`;
         id = Number((await tx.consulta(ins, [a.fuente, a.id_fuente, ...valores]))[0].id);
         nuevos++;
       }
@@ -142,8 +143,8 @@ export async function ingerirCorrida(base: Base, recibidos: AvisoRecolectado[], 
     ).length;
 
     // Duplicados entre portales (3.5), sobre todos los avisos vigentes.
-    const vigentes = await tx.consulta(`SELECT id, fuente_id, tipo_inmueble, es_proyecto, precio_pen, COALESCE(area_construida_m2, area_total_m2) AS area, dormitorios, distrito, titulo, ST_Y(punto) AS lat, ST_X(punto) AS lon FROM aviso WHERE estado = 'vigente'`);
-    const comparables: AvisoComparable[] = vigentes.map((v) => ({ id: Number(v.id), fuente: v.fuente_id, tipo: v.tipo_inmueble, esProyecto: v.es_proyecto, precioPen: v.precio_pen === null ? null : Number(v.precio_pen), areaM2: v.area, dormitorios: v.dormitorios, distrito: v.distrito, titulo: v.titulo, lat: v.lat, lon: v.lon }));
+    const vigentes = await tx.consulta(`SELECT id, fuente_id, tipo_inmueble, operacion, es_proyecto, precio_pen, COALESCE(area_construida_m2, area_total_m2) AS area, dormitorios, distrito, titulo, ST_Y(punto) AS lat, ST_X(punto) AS lon FROM aviso WHERE estado = 'vigente'`);
+    const comparables: AvisoComparable[] = vigentes.map((v) => ({ id: Number(v.id), fuente: v.fuente_id, tipo: v.tipo_inmueble, operacion: v.operacion, esProyecto: v.es_proyecto, precioPen: v.precio_pen === null ? null : Number(v.precio_pen), areaM2: v.area, dormitorios: v.dormitorios, distrito: v.distrito, titulo: v.titulo, lat: v.lat, lon: v.lon }));
     const grupos = agruparDuplicados(comparables);
     await tx.consulta('UPDATE aviso SET grupo_id = NULL WHERE grupo_id IS NOT NULL');
     for (const [id, grupo] of grupos) await tx.consulta('UPDATE aviso SET grupo_id = $2 WHERE id = $1', [id, grupo]);
@@ -222,8 +223,11 @@ async function guardarEntorno(base: Base, avisoId: number, p: Punto, ahora: Date
 }
 
 export interface FiltrosAvisos {
-  tipo?: string | null;
-  /** Precio máximo ya llevado a soles. */
+  /** Uno o varios tipos (departamento, casa, cuarto, terreno, local, oficina). Una lista vacía no filtra. */
+  tipo?: string | string[] | null;
+  /** Venta o alquiler. El precio de un alquiler es el mensual: un tope de precio solo tiene sentido dentro de una operación. Sin ella, entran las dos. */
+  operacion?: Operacion | null;
+  /** Precio máximo ya llevado a soles (de venta, o mensual si la operación es alquiler). */
   precioMaxPen?: number | null;
   distrito?: string | null;
   dormitoriosMin?: number | null;
@@ -242,6 +246,7 @@ export interface AvisoHallado {
   url: string;
   titulo: string | null;
   tipo: string | null;
+  operacion: Operacion;
   tipoInferido: boolean;
   esProyecto: boolean;
   precio: number | null;
@@ -273,7 +278,10 @@ export async function buscarAvisos(base: Base, filtros: FiltrosAvisos = {}): Pro
   const p: unknown[] = [];
   const param = (v: unknown) => `$${p.push(v)}`;
   if (publicar === 'permitidas') cond.push('f.permite_publicar');
-  if (filtros.tipo) cond.push(`a.tipo_inmueble = ${param(filtros.tipo)}`);
+  const tipos = ([] as string[]).concat(filtros.tipo ?? []).filter(Boolean);
+  if (tipos.length === 1) cond.push(`a.tipo_inmueble = ${param(tipos[0])}`);
+  else if (tipos.length > 1) cond.push(`a.tipo_inmueble = ANY (${param(tipos)}::text[])`);
+  if (filtros.operacion) cond.push(`a.operacion = ${param(filtros.operacion)}`);
   if (filtros.precioMaxPen != null) cond.push(`a.precio_pen <= ${param(filtros.precioMaxPen)}`);
   if (filtros.distrito) cond.push(`a.distrito = ${param(filtros.distrito)}`);
   if (filtros.dormitoriosMin != null) cond.push(`COALESCE(a.dormitorios_max, a.dormitorios) >= ${param(filtros.dormitoriosMin)}`);
@@ -299,7 +307,7 @@ export async function buscarAvisos(base: Base, filtros: FiltrosAvisos = {}): Pro
     total,
     motivoVacio: total === 0 ? 'Ningún aviso vigente cumple los filtros.' : null,
     avisos: filas.map((a: Fila) => ({
-      id: Number(a.id), fuente: a.fuente_id, fuenteNombre: a.fuente_nombre, url: a.url, titulo: a.titulo, tipo: a.tipo_inmueble, tipoInferido: a.tipo_inferido, esProyecto: a.es_proyecto,
+      id: Number(a.id), fuente: a.fuente_id, fuenteNombre: a.fuente_nombre, url: a.url, titulo: a.titulo, tipo: a.tipo_inmueble, operacion: a.operacion, tipoInferido: a.tipo_inferido, esProyecto: a.es_proyecto,
       precio: num(a.precio), moneda: a.moneda, precioPen: num(a.precio_pen), tipoCambio: num(a.tipo_cambio), tipoCambioFecha: a.tipo_cambio_fecha ? fecha(a.tipo_cambio_fecha).slice(0, 10) : null,
       areaM2: a.area_construida_m2 ?? a.area_total_m2 ?? null, dormitorios: a.dormitorios, banos: a.banos, distrito: a.distrito, zona: a.zona, lat: a.lat, lon: a.lon, origenCoordenada: a.origen_coordenada,
       primeraVezVisto: fecha(a.primera_vez_visto), ultimaVezVisto: fecha(a.ultima_vez_visto), tambienEn: a.tambien_en ?? [], distanciaM: num(a.distancia_m), criterios: a.criterios ?? null,
@@ -320,7 +328,7 @@ export async function avisoPorId(base: Base, id: number, publicar: FiltrosAvisos
   const fecha = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return {
-    id: Number(a.id), fuente: a.fuente_id, fuenteNombre: a.fuente_nombre, url: a.url, titulo: a.titulo, tipo: a.tipo_inmueble, tipoInferido: a.tipo_inferido, esProyecto: a.es_proyecto,
+    id: Number(a.id), fuente: a.fuente_id, fuenteNombre: a.fuente_nombre, url: a.url, titulo: a.titulo, tipo: a.tipo_inmueble, operacion: a.operacion, tipoInferido: a.tipo_inferido, esProyecto: a.es_proyecto,
     precio: num(a.precio), moneda: a.moneda, precioPen: num(a.precio_pen), tipoCambio: num(a.tipo_cambio), tipoCambioFecha: a.tipo_cambio_fecha ? fecha(a.tipo_cambio_fecha).slice(0, 10) : null,
     areaM2: a.area_construida_m2 ?? a.area_total_m2 ?? null, dormitorios: a.dormitorios, banos: a.banos, distrito: a.distrito, zona: a.zona, lat: a.lat, lon: a.lon, origenCoordenada: a.origen_coordenada,
     primeraVezVisto: fecha(a.primera_vez_visto), ultimaVezVisto: fecha(a.ultima_vez_visto), tambienEn: [], distanciaM: null, criterios: a.criterios ?? null,

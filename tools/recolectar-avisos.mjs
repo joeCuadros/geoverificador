@@ -1,5 +1,5 @@
 /**
- * recolectar-avisos.mjs — Reúne avisos de VENTA de inmuebles de Arequipa desde varios portales y los normaliza a un esquema único.
+ * recolectar-avisos.mjs — Reúne avisos de VENTA y ALQUILER de inmuebles de Arequipa desde varios portales y los normaliza a un esquema único.
  *
  * Fuentes: nexo (nexoinmobiliario.pe), adondevivir (adondevivir.com), urbania (urbania.pe) y, solo si se pide por nombre,
  * marketplace (Facebook Marketplace, con navegador y sesión iniciada a mano; hoy se omite porque el robots.txt de Facebook lo prohíbe).
@@ -97,10 +97,10 @@ async function main() {
   const ahora = new Date();
   const ruta = Salida.rutaSalida({ salida: opciones.salida, formato: opciones.formato, ahora, raiz: RAIZ });
   const cliente = Http.crearCliente({ userAgent: USER_AGENT, esperaMs: opciones.esperaSeg * 1000 });
-  const filtros = { distrito, tipo: opciones.tipo };
+  const filtros = { distrito, tipo: opciones.tipo, operacion: opciones.operacion };
 
   console.log(`Transporte: ${opciones.transporte}${apify ? ` (Apify, de pago; tope ${opciones.topeUsd} USD por fuente)` : ''}`);
-  console.log(`Fuentes: ${opciones.fuentes.join(', ')} | tipo: ${filtros.tipo} | distrito: ${distrito || 'todos'} | páginas por tipo: ${opciones.paginas} | espera: ${opciones.esperaSeg} s`);
+  console.log(`Fuentes: ${opciones.fuentes.join(', ')} | operación: ${filtros.operacion} | tipo: ${filtros.tipo} | distrito: ${distrito || 'todos'} | páginas por tipo: ${opciones.paginas} | espera: ${opciones.esperaSeg} s`);
   const { avisos, duplicados, resumen } = await Recolector.recolectar({
     fuentes: opciones.fuentes,
     filtros,

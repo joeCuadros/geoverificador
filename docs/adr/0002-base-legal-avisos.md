@@ -27,6 +27,7 @@ Nada se publica hasta que un abogado revise los términos de uso de cada portal.
   descripción.
 - Cada `fuente` de avisos tiene `permite_publicar` (falso por defecto). `buscar_avisos` solo devuelve avisos de fuentes con `permite_publicar = true`
   cuando `AVISOS_PUBLICOS=1`; en otro caso devuelve cero avisos y el motivo. En desarrollo local se activa con `AVISOS_PUBLICOS=todas`.
+- Los avisos de alquiler siguen las mismas reglas que los de venta: la misma tabla `aviso` (columna `operacion`), el mismo `permite_publicar` por fuente, el mismo `robots.txt` y la misma cortesía en el recolector. El precio de un alquiler es el mensual y nunca se compara con el de una venta.
 - Toda tarjeta de aviso lleva el enlace al original y la fecha de última vez visto.
 
 ## Pendiente de una persona

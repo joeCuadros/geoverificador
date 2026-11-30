@@ -62,6 +62,8 @@ export interface TarjetaDeAviso {
   url: string;
   fuente: string;
   tipo: string | null;
+  /** Venta o alquiler; el precio de un alquiler es mensual y su texto lo dice. */
+  operacion: 'venta' | 'alquiler';
   tipoInferido: boolean;
   esProyecto: boolean;
   precioTexto: string;
@@ -120,7 +122,7 @@ export interface Respuesta {
   cobertura: Cobertura | null;
 }
 
-const AYUDA = 'Puedo buscar avisos de venta en Arequipa y medir qué tan cerca están de lo que te importa (colegio, universidad, mall, salud, paradero, trabajo), si tienen agua y luz, y si la zona es de comercio. Dime, por ejemplo: «un departamento en Cayma, cerca de un colegio, con agua y luz, hasta 400 mil soles».';
+const AYUDA = 'Puedo buscar avisos de venta y de alquiler en Arequipa (casas, cuartos, departamentos y más) y medir qué tan cerca están de lo que te importa (colegio, universidad, mall, salud, paradero, trabajo), si tienen agua y luz, y si la zona es de comercio. Dime, por ejemplo: «un departamento en Cayma, cerca de un colegio, con agua y luz, hasta 400 mil soles».';
 const ORDEN = 'Orden: primero los que cumplen más criterios y, a igualdad, los que tienen menos «sin dato»; luego el visto más reciente. Es un orden de lectura, no una calificación ni una recomendación.';
 const ORDEN_SIN_CRITERIOS = 'Orden: del aviso visto más recientemente al más antiguo, porque no pediste medir nada. Es un orden de lectura, no una calificación ni una recomendación.';
 const MAXIMO = 5;
@@ -130,7 +132,8 @@ const MAXIMO = 5;
 const idCriterio = z.enum(Object.keys(CRITERIOS) as [IdCriterio, ...IdCriterio[]]);
 const consultaZ = z.object({
   intencion: z.enum(['buscar_avisos', 'buscar_zonas', 'comparar', 'verificar_punto', 'fuente', 'saludo', 'otra']),
-  tipo: z.enum(['departamento', 'casa', 'terreno', 'local', 'oficina']).nullable(),
+  tipo: z.enum(['departamento', 'casa', 'cuarto', 'terreno', 'local', 'oficina']).nullable(),
+  operacion: z.enum(['venta', 'alquiler']).nullable().default(null),
   precioMax: z.number().positive().max(1e9).nullable(),
   moneda: z.enum(['PEN', 'USD']).nullable(),
   distrito: z.string().max(60).nullable(),
@@ -169,7 +172,10 @@ const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : vari
 export function textoDeCobertura(c: Cobertura): string {
   if (!c.publicacionActiva) return 'La publicación de avisos de terceros no está activada, así que por ahora no puedo mostrar avisos; sí puedo buscar zonas y decirte qué hay en un punto del mapa.';
   if (c.vigentes === 0) return 'Todavía no hay avisos vigentes cargados.';
-  return `Tengo ${c.vigentes} ${plural(c.vigentes, 'aviso vigente', 'avisos vigentes')} en ${c.distritos.length} ${plural(c.distritos.length, 'distrito', 'distritos')}${c.ultimaVez ? `; el más reciente se vio el ${c.ultimaVez}` : ''}.`;
+  // El desglose solo aparece cuando hay alquileres: mientras no los haya, el texto es el de siempre.
+  const total = (op: string) => c.operaciones.find((x) => x.operacion === op)?.total ?? 0;
+  const desglose = total('alquiler') > 0 ? ` (${total('venta')} de venta y ${total('alquiler')} de alquiler)` : '';
+  return `Tengo ${c.vigentes} ${plural(c.vigentes, 'aviso vigente', 'avisos vigentes')} en ${c.distritos.length} ${plural(c.distritos.length, 'distrito', 'distritos')}${desglose}${c.ultimaVez ? `; el más reciente se vio el ${c.ultimaVez}` : ''}.`;
 }
 
 const NOMBRE_DE_CAMPO: Record<string, string> = { tipo: 'el tipo', precio: 'el tope de precio', distrito: 'el distrito', trabajo: 'el trabajo', lugar: 'el lugar', dormitorios: 'los dormitorios', area: 'el área mínima' };
@@ -178,16 +184,21 @@ const NOMBRE_DE_CAMPO: Record<string, string> = { tipo: 'el tipo', precio: 'el t
 function fraseDeCambios(cambios: string[], c: Consulta): string | null {
   const quitados: string[] = [];
   let ajustado: string | null = null;
+  const operacion = cambios.includes('operacion') ? `Busco ${c.operacion === 'alquiler' ? 'en alquiler' : 'en venta'}.` : null;
+  const sinTope = cambios.includes('operacion') && cambios.includes('precio') && c.precioMax === null;
   for (const x of cambios) {
+    if (x === 'operacion') continue;
+    if (sinTope && x === 'precio') continue;
     if (x === 'precio' && c.precioMax !== null) ajustado = `Ajusté el tope de precio a ${c.moneda === 'USD' ? `US$ ${Math.round(c.precioMax).toLocaleString('es-PE').replace(/,/g, ' ')}` : soles(c.precioMax)}.`;
     else if (x in NOMBRE_DE_CAMPO) quitados.push(NOMBRE_DE_CAMPO[x]);
     else if (x in CRITERIOS) quitados.push(`el criterio «${CRITERIOS[x as IdCriterio].etiqueta}»`);
   }
   const quite = quitados.length ? `Quité ${quitados.length > 1 ? `${quitados.slice(0, -1).join(', ')} y ${quitados.at(-1)}` : quitados[0]}.` : null;
-  return [quite, ajustado].filter(Boolean).join(' ') || null;
+  const sinTopeFrase = sinTope ? `Quité el tope de precio: ${c.operacion === 'alquiler' ? 'un alquiler se paga por mes y no se compara con un precio de venta' : 'era una renta mensual y no se compara con un precio de venta'}.` : null;
+  return [operacion, sinTopeFrase, quite, ajustado].filter(Boolean).join(' ') || null;
 }
 
-function fraseDeAjuste(a: Ajuste, c: Consulta): string | null {
+function fraseDeAjuste(a: Ajuste, c: Consulta, previa: Consulta | null = null): string | null {
   switch (a.accion) {
     case 'quitar':
       return fraseDeCambios([a.campo], c);
@@ -196,7 +207,9 @@ function fraseDeAjuste(a: Ajuste, c: Consulta): string | null {
     case 'sin_filtros':
       return 'Quité los filtros de tipo, distrito, precio y tamaño.';
     case 'poner_tipo':
-      return a.valor === 'cualquiera' ? 'Busco de cualquier tipo.' : `Busco ${a.valor === 'oficina' ? 'oficinas' : a.valor === 'casa' ? 'casas' : a.valor === 'terreno' ? 'terrenos' : a.valor === 'local' ? 'locales' : 'departamentos'}.`;
+      return a.valor === 'cualquiera' ? 'Busco de cualquier tipo.' : `Busco ${a.valor === 'oficina' ? 'oficinas' : a.valor === 'casa' ? 'casas' : a.valor === 'cuarto' ? 'cuartos' : a.valor === 'terreno' ? 'terrenos' : a.valor === 'local' ? 'locales' : 'departamentos'}.`;
+    case 'poner_operacion':
+      return fraseDeCambios(previa && previa.precioMax !== null && c.precioMax === null ? ['operacion', 'precio'] : ['operacion'], c);
     case 'poner_distrito':
       return `Cambié el distrito a ${nombreBonito(c.distrito ?? a.valor)}.`;
     case 'poner_precio':
@@ -209,7 +222,7 @@ function fraseDeAjuste(a: Ajuste, c: Consulta): string | null {
 }
 
 const tarjeta = (a: Salida<'buscar_avisos'>['avisos'][number], i: number): TarjetaDeAviso => ({
-  posicion: i + 1, id: a.id, titulo: a.titulo?.trim() || 'Aviso sin título', url: a.url, fuente: a.fuente, tipo: a.tipo, tipoInferido: a.tipoInferido, esProyecto: a.esProyecto, precioTexto: precioTexto(a), distrito: a.distrito, zona: a.zona,
+  posicion: i + 1, id: a.id, titulo: a.titulo?.trim() || 'Aviso sin título', url: a.url, fuente: a.fuente, tipo: a.tipo, operacion: a.operacion, tipoInferido: a.tipoInferido, esProyecto: a.esProyecto, precioTexto: precioTexto(a), distrito: a.distrito, zona: a.zona,
   areaM2: a.areaM2, dormitorios: a.dormitorios, vistoPorUltimaVez: a.vistoPorUltimaVez, tambienEn: a.tambienEn, cumplidos: a.cumplidos, sinDato: a.sinDato, pedidos: a.pedidos,
   criterios: a.criterios.map((c: CriterioEvaluado) => ({ id: c.id, etiqueta: c.etiqueta, estado: c.cumple === true ? 'cumple' : c.cumple === false ? 'no_cumple' : 'sin_dato', valor: c.valor, pedido: c.pedido, fuente: c.fuente, fecha: c.fecha, nota: c.nota, referencia: c.referencia })),
 });
@@ -316,7 +329,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
         const c = aplicarAjuste(estado.consulta, a, distritos);
         if (!c) e = entender(mensaje, { distritos, previa: estado.consulta, pendiente: estado.pendiente, aclaracion: estado.aclaracion });
         else {
-          frasePrevia = fraseDeAjuste(a, c);
+          frasePrevia = fraseDeAjuste(a, c, estado.consulta);
           e = { consulta: c, acto: 'seguimiento', correcciones: [], dudas: [], respondio: null, cambios: [], noSirvio: false, sinPreferencia: false, necesita: null };
         }
       }
@@ -383,7 +396,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
       const u = await ubicar(c, [], { trabajo: false, lugar: false });
       if (!u.ok) return sinLista('Para comparar tengo que repetir la búsqueda y no pude ubicar uno de los lugares que pediste. Corrígelo y vuelvo a intentar.');
       const criterios = c.criterios.filter((x) => (x.id === 'trabajo' ? u.trabajo : x.id === 'lugar' ? u.lugar : true));
-      const r = await usar('buscar_avisos', { tipo: c.tipo, precioMax: c.precioMax, moneda: c.moneda, distrito: c.distrito, dormitoriosMin: c.dormitoriosMin, areaMinM2: c.areaMinM2, criterios, trabajo: u.trabajo, lugar: u.lugar, sinTrasbordo: c.sinTrasbordo });
+      const r = await usar('buscar_avisos', { tipo: c.tipo, operacion: c.operacion, precioMax: c.precioMax, moneda: c.moneda, distrito: c.distrito, dormitoriosMin: c.dormitoriosMin, areaMinM2: c.areaMinM2, criterios, trabajo: u.trabajo, lugar: u.lugar, sinTrasbordo: c.sinTrasbordo });
       const disponibles = r.avisos.slice(0, MAXIMO);
       let posiciones = [...new Set(e.consulta.posiciones)].filter((p) => p >= 1 && p <= disponibles.length);
       if (posiciones.length < 2) posiciones = disponibles.slice(0, 2).map((_, i) => i + 1);
@@ -426,7 +439,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
     // ---------------------------------------------------------- Una búsqueda de avisos (o su pregunta pendiente)
     const c: Consulta = { ...e.consulta, criterios: e.consulta.criterios.map((x) => ({ ...x })) };
     const corregidos = {
-      tipo: Boolean(c.tipo) && correcciones.some((x) => /^(departamento|apartamento|terreno|oficina|casa)/i.test(x.entendido)),
+      tipo: Boolean(c.tipo) && correcciones.some((x) => /^(departamento|apartamento|terreno|oficina|casa|cuarto)/i.test(x.entendido)),
       distrito: Boolean(c.distrito) && correcciones.some((x) => x.entendido === nombreBonito(c.distrito!)),
       trabajo: false,
       lugar: false,
@@ -452,7 +465,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
     if (!u.ok) return await pregunta(u.falta, u.antes, u.aclaracion);
     const { trabajo, lugar } = u;
     const criterios = c.criterios.filter((x) => (x.id === 'trabajo' ? trabajo : x.id === 'lugar' ? lugar : true));
-    const filtros = { tipo: c.tipo, precioMax: c.precioMax, moneda: c.moneda, distrito: c.distrito, dormitoriosMin: c.dormitoriosMin, areaMinM2: c.areaMinM2 };
+    const filtros = { tipo: c.tipo, operacion: c.operacion, precioMax: c.precioMax, moneda: c.moneda, distrito: c.distrito, dormitoriosMin: c.dormitoriosMin, areaMinM2: c.areaMinM2 };
     const r = await usar('buscar_avisos', { ...filtros, criterios, trabajo, lugar, sinTrasbordo: c.sinTrasbordo });
 
     const aparte: string[] = [];

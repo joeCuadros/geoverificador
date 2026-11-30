@@ -1,6 +1,10 @@
 /**
  * navent.js — Lector común de Adondevivir y Urbania (ambos son del mismo grupo y usan la misma plataforma de listados).
- * Lo usan fuentes/adondevivir.js y fuentes/urbania.js y lo prueba tools/test/avisos-navent.spec.ts.
+ * Lo usan fuentes/adondevivir.js y fuentes/urbania.js y lo prueban tools/test/avisos-navent.spec.ts y tools/test/avisos-alquiler.spec.ts.
+ *
+ * Operación: se leen avisos de VENTA y de ALQUILER (el precio de un alquiler es el mensual). Cada aviso lleva su `operacion`. Un alquiler temporal o una
+ * operación que no es venta ni alquiler no entra. Las direcciones de alquiler se derivan de las de venta (ver adondevivir.js y urbania.js) y las lee el
+ * mismo cliente HTTP, que consulta robots.txt antes de cada solicitud: las reglas son las mismas que para la venta.
  *
  * Dónde están los datos: cada página de resultados trae el estado de la aplicación como JSON en
  * `window.__PRELOADED_STATE__ = {...}`; los avisos están en `listStore.listPostings` y la paginación en `listStore.paging`.
@@ -16,6 +20,13 @@ const E = require('../esquema.js');
 const MARCA = 'window.__PRELOADED_STATE__ = ';
 const TIPOS_FUENTE = ['departamento', 'casa', 'terreno', 'local'];
 const TIPOS_TODOS = ['departamento', 'casa', 'terreno'];
+/** Tipos que se piden con «todos» para alquiler: solo los que tienen dirección de alquiler conocida (ver las fuentes). */
+const TIPOS_TODOS_ALQUILER = ['departamento', 'casa'];
+
+/** Las operaciones que pide un filtro: 'venta' (por omisión), 'alquiler' o 'todas' (venta primero). */
+const operacionesDe = (op) => (op === 'todas' ? ['venta', 'alquiler'] : op === 'alquiler' ? ['alquiler'] : ['venta']);
+/** Los tipos de una búsqueda para esa operación. */
+const tiposDe = (tipo, operacion) => (!tipo || tipo === 'todos' ? (operacion === 'alquiler' ? TIPOS_TODOS_ALQUILER : TIPOS_TODOS) : [tipo]);
 
 /** JSON de window.__PRELOADED_STATE__ (recorre las llaves respetando las comillas) o null si no está o está cortado. */
 function extraerEstado(html) {
@@ -71,15 +82,24 @@ function ubicacion(location) {
 }
 
 const caracteristica = (mf, id) => (mf && typeof mf === 'object' && mf[id] ? mf[id].value : null);
-const esVenta = (o) => String(o?.operationType?.operationTypeId) === '1' || /^venta$/i.test(o?.operationType?.name || '');
+/** 'venta' | 'alquiler' | null de un elemento de priceOperationTypes (por su nombre; el id 1 es venta). */
+const operacionDe = (o) => {
+  const nombre = E.normalizarOperacion(o?.operationType?.name);
+  if (nombre) return nombre;
+  return String(o?.operationType?.operationTypeId) === '1' && !o?.operationType?.name ? 'venta' : null;
+};
 
-/** Aviso normalizado desde un elemento de listPostings; null si no es de venta o no se puede identificar. */
-function convertirAviso(p, { fuente, base, distritosConocidos, ahora }) {
+/**
+ * Aviso normalizado desde un elemento de listPostings; null si no es de venta ni de alquiler o no se puede identificar.
+ * `operacion` (la de la página que se pidió) solo se usa si el aviso no trae tipos de operación.
+ */
+function convertirAviso(p, { fuente, base, distritosConocidos, ahora, operacion: operacionPedida = 'venta' }) {
   if (!p || typeof p !== 'object' || !p.postingId || !p.url) return null;
   const operaciones = Array.isArray(p.priceOperationTypes) ? p.priceOperationTypes : [];
-  const venta = operaciones.find(esVenta);
-  if (operaciones.length > 0 && !venta) return null;
-  const precios = (venta && Array.isArray(venta.prices) ? venta.prices : []).filter((x) => x && Number(x.amount) > 0);
+  const reconocida = operaciones.map((o) => ({ o, operacion: operacionDe(o) })).find((x) => x.operacion);
+  if (operaciones.length > 0 && !reconocida) return null;
+  const operacion = reconocida ? reconocida.operacion : operacionPedida === 'alquiler' ? 'alquiler' : 'venta';
+  const precios = (reconocida && Array.isArray(reconocida.o.prices) ? reconocida.o.prices : []).filter((x) => x && Number(x.amount) > 0);
   const mf = p.mainFeatures;
   const loc = p.postingLocation || {};
   const { distrito, zona } = ubicacion(loc.location);
@@ -91,6 +111,7 @@ function convertirAviso(p, { fuente, base, distritosConocidos, ahora }) {
       url: /^https?:\/\//i.test(p.url) ? p.url : base + p.url,
       titulo: decodificarEntidades(p.title || p.generatedTitle),
       tipo_portal: p.realEstateType && p.realEstateType.name,
+      operacion,
       es_proyecto: p.postingType === 'DEVELOPMENT',
       precio: precios[0] && precios[0].amount,
       moneda: precios[0] && precios[0].currency,
@@ -114,7 +135,7 @@ function convertirAviso(p, { fuente, base, distritosConocidos, ahora }) {
 
 /**
  * Lee una página de resultados. → { avisos, paginacion: { total, paginaActual, totalPaginas } | null, error? }.
- * `opciones`: { fuente, base, distritosConocidos, ahora }.
+ * `opciones`: { fuente, base, distritosConocidos, ahora, operacion? } (`operacion`: la de la página pedida, 'venta' por omisión).
  */
 function parsearPagina(html, opciones) {
   const estado = extraerEstado(html);
@@ -128,12 +149,12 @@ function parsearPagina(html, opciones) {
 }
 
 /**
- * Recorre las páginas de cada tipo pedido. `config`: { nombre, base, construirUrl({ tipo, distrito, pagina }) }.
+ * Recorre las páginas de cada operación y tipo pedidos (`filtros.operacion`: 'venta' por omisión, 'alquiler' o 'todas').
+ * `config`: { nombre, base, construirUrl({ tipo, operacion, distrito, pagina }) }.
  * `ctx`: { cliente, paginas, distritosConocidos, ahora }. → { estado, mensaje, avisos, paginas }.
  * estado: 'ok' | 'parcial' (algo se recogió y algo falló) | 'bloqueado' | 'robots' | 'error' | 'omitido' (tipo que la fuente no tiene).
  */
 async function buscarNavent(config, filtros, ctx) {
-  const tipos = filtros.tipo === 'todos' || !filtros.tipo ? TIPOS_TODOS : [filtros.tipo];
   const avisos = [];
   const notas = [];
   let paginas = 0;
@@ -141,34 +162,38 @@ async function buscarNavent(config, filtros, ctx) {
   let robotsEnPrimera = false;
   let tiposProbados = 0;
 
-  for (const tipo of tipos) {
-    if (!config.construirUrl({ tipo, distrito: filtros.distrito, pagina: 1 })) {
-      notas.push(`${config.nombre} no tiene el tipo «${tipo}»`);
-      continue;
-    }
-    tiposProbados++;
-    for (let pagina = 1; pagina <= ctx.paginas; pagina++) {
-      const res = await ctx.cliente.obtener(config.construirUrl({ tipo, distrito: filtros.distrito, pagina }));
-      if (res.estado === 'bloqueado') return { estado: 'bloqueado', mensaje: `bloqueado por anti-bot o límite de solicitudes: ${res.motivo}`, avisos, paginas };
-      if (res.estado === 'robots') {
-        if (pagina === 1) robotsEnPrimera = true;
-        notas.push(`${tipo}: ${res.motivo}${pagina > 1 ? ` (se detiene en la página ${pagina - 1})` : ''}`);
-        break;
+  for (const operacion of operacionesDe(filtros.operacion)) {
+    for (const tipo of tiposDe(filtros.tipo, operacion)) {
+      // En las notas, la venta se nombra como siempre y el alquiler lo dice.
+      const nombre = operacion === 'alquiler' ? `${tipo} en alquiler` : tipo;
+      if (!config.construirUrl({ tipo, operacion, distrito: filtros.distrito, pagina: 1 })) {
+        notas.push(`${config.nombre} no tiene el tipo «${tipo}»${operacion === 'alquiler' ? ' en alquiler' : ''}`);
+        continue;
       }
-      if (res.estado !== 'ok') {
-        huboError = true;
-        notas.push(`${tipo} página ${pagina}: ${res.motivo}`);
-        break;
+      tiposProbados++;
+      for (let pagina = 1; pagina <= ctx.paginas; pagina++) {
+        const res = await ctx.cliente.obtener(config.construirUrl({ tipo, operacion, distrito: filtros.distrito, pagina }));
+        if (res.estado === 'bloqueado') return { estado: 'bloqueado', mensaje: `bloqueado por anti-bot o límite de solicitudes: ${res.motivo}`, avisos, paginas };
+        if (res.estado === 'robots') {
+          if (pagina === 1) robotsEnPrimera = true;
+          notas.push(`${nombre}: ${res.motivo}${pagina > 1 ? ` (se detiene en la página ${pagina - 1})` : ''}`);
+          break;
+        }
+        if (res.estado !== 'ok') {
+          huboError = true;
+          notas.push(`${nombre} página ${pagina}: ${res.motivo}`);
+          break;
+        }
+        const r = parsearPagina(res.texto, { fuente: config.nombre, base: config.base, distritosConocidos: ctx.distritosConocidos, ahora: ctx.ahora, operacion });
+        if (r.error) {
+          huboError = true;
+          notas.push(`${nombre} página ${pagina}: ${r.error}`);
+          break;
+        }
+        paginas++;
+        avisos.push(...r.avisos);
+        if (r.avisos.length === 0 || (r.paginacion && r.paginacion.totalPaginas !== null && pagina >= r.paginacion.totalPaginas)) break;
       }
-      const r = parsearPagina(res.texto, { fuente: config.nombre, base: config.base, distritosConocidos: ctx.distritosConocidos, ahora: ctx.ahora });
-      if (r.error) {
-        huboError = true;
-        notas.push(`${tipo} página ${pagina}: ${r.error}`);
-        break;
-      }
-      paginas++;
-      avisos.push(...r.avisos);
-      if (r.avisos.length === 0 || (r.paginacion && r.paginacion.totalPaginas !== null && pagina >= r.paginacion.totalPaginas)) break;
     }
   }
 
@@ -179,4 +204,4 @@ async function buscarNavent(config, filtros, ctx) {
   return { estado, mensaje: notas.join('; ') || null, avisos, paginas };
 }
 
-module.exports = { TIPOS_FUENTE, TIPOS_TODOS, extraerEstado, decodificarEntidades, ubicacion, parsearPagina, buscarNavent };
+module.exports = { TIPOS_FUENTE, TIPOS_TODOS, TIPOS_TODOS_ALQUILER, operacionesDe, tiposDe, extraerEstado, decodificarEntidades, ubicacion, parsearPagina, buscarNavent };

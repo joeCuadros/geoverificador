@@ -55,9 +55,10 @@ const ESQUEMAS = {
     }),
   },
   buscar_avisos: {
-    descripcion: 'Busca avisos vigentes de venta que cumplan el tipo, el precio y el distrito, mide cada criterio pedido en cada aviso y los devuelve ordenados por cuántos criterios cumplen. No inventa avisos: si no hay, devuelve una lista vacía con el motivo.',
+    descripcion: 'Busca avisos vigentes de venta o de alquiler (por omisión, venta) que cumplan el tipo, el precio y el distrito, mide cada criterio pedido en cada aviso y los devuelve ordenados por cuántos criterios cumplen. No inventa avisos: si no hay, devuelve una lista vacía con el motivo.',
     entrada: z.object({
-      tipo: z.enum(['departamento', 'casa', 'terreno', 'local', 'oficina']).nullable().optional(),
+      tipo: z.enum(['departamento', 'casa', 'cuarto', 'terreno', 'local', 'oficina']).nullable().optional(),
+      operacion: z.enum(['venta', 'alquiler']).nullable().optional().describe('Venta o alquiler; sin dato se busca venta. El precio de un alquiler es mensual: el tope se aplica dentro de la operación, nunca mezclado con ventas.'),
       precioMax: z.number().positive().nullable().optional(),
       moneda: z.enum(['PEN', 'USD']).nullable().optional().describe('Moneda del precio máximo. Obligatoria si hay precioMax.'),
       distrito: z.string().max(60).nullable().optional(),
@@ -72,7 +73,7 @@ const ESQUEMAS = {
     salida: z.object({
       avisos: z.array(
         z.object({
-          id: z.number(), titulo: z.string().nullable(), url: z.string(), fuente: z.string(), tipo: z.string().nullable(), tipoInferido: z.boolean(), esProyecto: z.boolean(),
+          id: z.number(), titulo: z.string().nullable(), url: z.string(), fuente: z.string(), tipo: z.string().nullable(), operacion: z.enum(['venta', 'alquiler']), tipoInferido: z.boolean(), esProyecto: z.boolean(),
           precio: z.number().nullable(), moneda: z.string().nullable(), precioPen: z.number().nullable(), tipoCambio: z.number().nullable(), tipoCambioFecha: z.string().nullable(),
           areaM2: z.number().nullable(), dormitorios: z.number().nullable(), distrito: z.string().nullable(), zona: z.string().nullable(), lat: z.number().nullable(), lon: z.number().nullable(),
           vistoPorUltimaVez: z.string(), tambienEn: z.array(z.string()), criterios: z.array(criterioEvaluado), cumplidos: z.number(), sinDato: z.number(), pedidos: z.number(),
@@ -124,13 +125,14 @@ const ESQUEMAS = {
     salida: z.object({ fuentes: z.array(z.object({ id: z.string(), nombre: z.string(), licencia: z.string().nullable(), licenciaVerificada: z.boolean(), fecha: z.string().nullable(), url: z.string().nullable(), limite: z.string().nullable() })) }),
   },
   cobertura_avisos: {
-    descripcion: 'Dice cuántos avisos vigentes hay, en qué distritos y de qué tipos, y cuándo se vio el más reciente. Úsala para saludar, para decir qué cubre el asistente y para ofrecer distritos con avisos. Respeta la regla de publicación: con la publicación apagada no cuenta nada.',
+    descripcion: 'Dice cuántos avisos vigentes hay, de venta y de alquiler, en qué distritos y de qué tipos, y cuándo se vio el más reciente. Úsala para saludar, para decir qué cubre el asistente y para ofrecer distritos con avisos. Respeta la regla de publicación: con la publicación apagada no cuenta nada.',
     entrada: z.object({}),
     salida: z.object({
       publicacionActiva: z.boolean(),
       vigentes: z.number(),
       distritos: z.array(z.object({ nombre: z.string(), total: z.number() })),
       tipos: z.array(z.object({ tipo: z.string(), total: z.number() })),
+      operaciones: z.array(z.object({ operacion: z.string(), total: z.number() })),
       fuentes: z.array(z.object({ nombre: z.string(), total: z.number() })),
       /** Fecha (AAAA-MM-DD) en que se vio por última vez el aviso más reciente. */
       ultimaVez: z.string().nullable(),
@@ -142,7 +144,8 @@ const ESQUEMAS = {
   diagnosticar_filtros: {
     descripcion: 'Cuando una búsqueda de avisos no devuelve nada, dice cuántos avisos habría si se quitara cada filtro (tipo, distrito, precio, dormitorios, área) y cuánto cuesta el más barato al quitar el precio. Los criterios de cercanía no filtran: solo ordenan.',
     entrada: z.object({
-      tipo: z.enum(['departamento', 'casa', 'terreno', 'local', 'oficina']).nullable().optional(),
+      tipo: z.enum(['departamento', 'casa', 'cuarto', 'terreno', 'local', 'oficina']).nullable().optional(),
+      operacion: z.enum(['venta', 'alquiler']).nullable().optional().describe('La operación de la búsqueda (por omisión, venta): no se quita como filtro, los avisos de la otra operación no cuentan.'),
       precioMax: z.number().positive().nullable().optional(),
       moneda: z.enum(['PEN', 'USD']).nullable().optional(),
       distrito: z.string().max(60).nullable().optional(),
@@ -311,7 +314,7 @@ const TEMAS: Record<string, string[]> = {
 };
 
 const tarjeta = (a: AvisoHallado, criterios: CriterioEvaluado[]) => ({
-  id: a.id, titulo: a.titulo, url: a.url, fuente: a.fuenteNombre, tipo: a.tipo, tipoInferido: a.tipoInferido, esProyecto: a.esProyecto, precio: a.precio, moneda: a.moneda, precioPen: a.precioPen, tipoCambio: a.tipoCambio,
+  id: a.id, titulo: a.titulo, url: a.url, fuente: a.fuenteNombre, tipo: a.tipo, operacion: a.operacion, tipoInferido: a.tipoInferido, esProyecto: a.esProyecto, precio: a.precio, moneda: a.moneda, precioPen: a.precioPen, tipoCambio: a.tipoCambio,
   tipoCambioFecha: a.tipoCambioFecha, areaM2: a.areaM2, dormitorios: a.dormitorios, distrito: a.distrito, zona: a.zona, lat: a.lat, lon: a.lon, vistoPorUltimaVez: a.ultimaVezVisto.slice(0, 10), tambienEn: a.tambienEn,
   criterios, cumplidos: criterios.filter((c) => c.cumple === true).length, sinDato: criterios.filter((c) => c.cumple === null).length, pedidos: criterios.length,
 });
@@ -343,7 +346,9 @@ const IMPLEMENTACION: { [N in NombreHerramienta]: (entrada: z.infer<(typeof ESQU
     if (e.criterios.some((c) => c.id === 'trabajo') && !e.trabajo) throw new ErrorDeHerramienta('El criterio «trabajo» necesita el punto del trabajo: usa geocodificar_lugar o pregunta dónde queda.');
     if (e.criterios.some((c) => c.id === 'lugar') && !e.lugar) throw new ErrorDeHerramienta('El criterio «lugar» necesita el punto del lugar: usa geocodificar_lugar.');
 
-    const hallados = await buscarAvisos(ctx.base, { tipo: e.tipo ?? null, precioMaxPen, distrito: e.distrito ?? null, dormitoriosMin: e.dormitoriosMin ?? null, areaMinM2: e.areaMinM2 ?? null, limite: 200, publicar: ctx.publicar });
+    const operacion = e.operacion ?? 'venta';
+    if (operacion === 'alquiler') notas.push('Los precios de los alquileres son mensuales; el tope de precio es la renta por mes.');
+    const hallados = await buscarAvisos(ctx.base, { tipo: e.tipo ?? null, operacion, precioMaxPen, distrito: e.distrito ?? null, dormitoriosMin: e.dormitoriosMin ?? null, areaMinM2: e.areaMinM2 ?? null, limite: 200, publicar: ctx.publicar });
     const evaluados = [];
     for (const a of hallados.avisos) {
       const conPunto = a.lat !== null && a.lon !== null;
@@ -404,13 +409,13 @@ const IMPLEMENTACION: { [N in NombreHerramienta]: (entrada: z.infer<(typeof ESQU
 
   async cobertura_avisos(_e, ctx) {
     if (ctx.publicar === 'ninguna') {
-      return { publicacionActiva: false, vigentes: 0, distritos: [], tipos: [], fuentes: [], ultimaVez: null, ultimaCorrida: null, motivo: 'La publicación de avisos de terceros no está activada (ADR 0002).' };
+      return { publicacionActiva: false, vigentes: 0, distritos: [], tipos: [], operaciones: [], fuentes: [], ultimaVez: null, ultimaCorrida: null, motivo: 'La publicación de avisos de terceros no está activada (ADR 0002).' };
     }
     const filas = await ctx.base.consulta(
-      `SELECT a.distrito, a.tipo_inmueble, f.nombre AS fuente, count(*)::int AS n, max(a.ultima_vez_visto) AS visto
+      `SELECT a.distrito, a.tipo_inmueble, a.operacion, f.nombre AS fuente, count(*)::int AS n, max(a.ultima_vez_visto) AS visto
        FROM aviso a JOIN fuente f ON f.id = a.fuente_id
        WHERE a.estado = 'vigente' AND (a.grupo_id IS NULL OR a.grupo_id = a.id)${ctx.publicar === 'permitidas' ? ' AND f.permite_publicar' : ''}
-       GROUP BY 1, 2, 3`,
+       GROUP BY 1, 2, 3, 4`,
     );
     const sumar = (clave: (f: any) => string | null) => {
       const m = new Map<string, number>();
@@ -427,6 +432,7 @@ const IMPLEMENTACION: { [N in NombreHerramienta]: (entrada: z.infer<(typeof ESQU
       vigentes: filas.reduce((n: number, f: any) => n + Number(f.n), 0),
       distritos: sumar((f) => f.distrito).map(([nombre, total]) => ({ nombre, total })),
       tipos: sumar((f) => f.tipo_inmueble).map(([tipo, total]) => ({ tipo, total })),
+      operaciones: sumar((f) => f.operacion).map(([operacion, total]) => ({ operacion, total })),
       fuentes: sumar((f) => f.fuente).map(([nombre, total]) => ({ nombre, total })),
       ultimaVez: visto ? visto.slice(0, 10) : null,
       ultimaCorrida: estado.ultimaCorrida ? estado.ultimaCorrida.slice(0, 10) : null,
@@ -441,7 +447,7 @@ const IMPLEMENTACION: { [N in NombreHerramienta]: (entrada: z.infer<(typeof ESQU
       if (!e.moneda) throw new ErrorDeHerramienta('Falta la moneda del precio máximo: pregunta si es en soles o en dólares.');
       precioMaxPen = topeEnSoles(e.precioMax, e.moneda, ctx.hoy, tc);
     }
-    const filtros: FiltrosAvisos = { tipo: e.tipo ?? null, precioMaxPen, distrito: e.distrito ?? null, dormitoriosMin: e.dormitoriosMin ?? null, areaMinM2: e.areaMinM2 ?? null, limite: 200, publicar: ctx.publicar };
+    const filtros: FiltrosAvisos = { tipo: e.tipo ?? null, operacion: e.operacion ?? 'venta', precioMaxPen, distrito: e.distrito ?? null, dormitoriosMin: e.dormitoriosMin ?? null, areaMinM2: e.areaMinM2 ?? null, limite: 200, publicar: ctx.publicar };
     const medir = async (f: FiltrosAvisos) => {
       const r = await buscarAvisos(ctx.base, f);
       const precios = r.avisos.map((a) => a.precioPen).filter((x): x is number => x !== null);
@@ -457,7 +463,7 @@ const IMPLEMENTACION: { [N in NombreHerramienta]: (entrada: z.infer<(typeof ESQU
     ];
     const sinFiltro = [];
     for (const [filtro, activo, quitar] of quitando) if (activo) sinFiltro.push({ filtro, ...(await medir({ ...filtros, ...quitar })) });
-    return { total: (await medir(filtros)).total, sinNingunFiltro: (await medir({ limite: 1, publicar: ctx.publicar })).total, sinFiltro };
+    return { total: (await medir(filtros)).total, sinNingunFiltro: (await medir({ limite: 1, operacion: filtros.operacion, publicar: ctx.publicar })).total, sinFiltro };
   },
 
   async ficha_de_punto(p, ctx) {

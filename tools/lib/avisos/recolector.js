@@ -7,7 +7,7 @@
  *   { nombre, descripcion, tipos, requiereNavegador,
  *     buscar(filtros, ctx) → Promise<{ estado, mensaje, avisos, paginas }>,   (con red, vía ctx.cliente)
  *     parsear(contenido, ctx) → avisos[] }                                     (pura)
- *   filtros = { distrito (nombre del GeoJSON o null), tipo }
+ *   filtros = { distrito (nombre del GeoJSON o null), tipo, operacion ('venta' por omisión, 'alquiler' o 'todas') }
  *   ctx = { cliente, paginas, distritosConocidos, ahora, perfil?, log? }
  *   estado: ok | parcial | bloqueado | robots | error | omitido | sin_navegador
  */
@@ -22,13 +22,15 @@ const FUENTES = {
 };
 
 /**
- * Deja solo los avisos del distrito y tipo pedidos. Con un tipo pedido, un aviso sin tipo conocido no se puede confirmar y
+ * Deja solo los avisos del distrito, la operación («venta», «alquiler» o «todas») y el tipo pedidos. Con un tipo pedido, un aviso sin tipo conocido no se puede confirmar y
  * se excluye (se cuenta en `sinTipo`).
  */
-function filtrarAvisos(avisos, { distrito, tipo }) {
+function filtrarAvisos(avisos, { distrito, tipo, operacion }) {
   let sinTipo = 0;
   const salida = avisos.filter((a) => {
     if (distrito && a.distrito !== distrito) return false;
+    // Con una operación pedida, un aviso sin operación cuenta como venta (así se guardaban antes de que hubiera alquileres).
+    if ((operacion === 'venta' || operacion === 'alquiler') && (a.operacion || 'venta') !== operacion) return false;
     if (tipo && tipo !== 'todos') {
       if (a.tipo_inmueble === null || a.tipo_inmueble === undefined) {
         sinTipo++;

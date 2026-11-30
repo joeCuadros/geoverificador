@@ -9,7 +9,7 @@
  */
 import { z } from 'zod';
 import { normalizar } from '@geoverificador/dominio/texto';
-import { CONSULTA_VACIA, CRITERIOS_TEXTO, TIPOS, distritoSuelto, interpretar, leerDistrito, leerLugarDeTrabajo, leerMoneda, leerMonto, nombreBonito, normalizarFrase, sinPreferencia, type Consulta, type Faltante } from './consulta.ts';
+import { CONSULTA_VACIA, CRITERIOS_TEXTO, TIPOS, distritoSuelto, interpretar, leerDistrito, leerLugarDeTrabajo, leerMoneda, leerMonto, nombreBonito, normalizarFrase, precioMinimo, sinPreferencia, type Consulta, type Faltante, type Operacion } from './consulta.ts';
 import { CRITERIOS, type IdCriterio } from './criterios.ts';
 import { corregirPalabras, mejorDe, type Cambio, type Duda, type Entrada } from './difuso.ts';
 
@@ -55,6 +55,7 @@ const palabras = (valor: string, ...textos: string[]): Entrada<string>[] => text
 const VOCABULARIO: Entrada<string>[] = [
   ...palabras('departamento', 'departamento', 'departamentos', 'apartamento', 'apartamentos', 'minidepartamento'),
   ...palabras('terreno', 'terreno', 'terrenos'),
+  ...palabras('alquiler', 'alquiler', 'alquileres', 'arriendo'),
   ...palabras('oficina', 'oficina', 'oficinas'),
   ...palabras('universidad', 'universidad', 'universidades'),
   ...palabras('colegio', 'colegio', 'colegios'),
@@ -71,7 +72,7 @@ const VOCABULARIO: Entrada<string>[] = [
 ];
 
 /** Palabras corrientes que se parecen a una del vocabulario pero son otra cosa. */
-const PROTEGIDAS = new Set(['oficial', 'oficiales', 'comercial', 'comerciales', 'terrenal', 'apartado', 'apartados', 'departamental', 'colegial', 'hospitalario', 'universitario', 'universitaria', 'mercadeo', 'trabajos', 'trabajar']);
+const PROTEGIDAS = new Set(['alquilado', 'alquilada', 'alquilados', 'alquiladas', 'oficial', 'oficiales', 'comercial', 'comerciales', 'terrenal', 'apartado', 'apartados', 'departamental', 'colegial', 'hospitalario', 'universitario', 'universitaria', 'mercadeo', 'trabajos', 'trabajar']);
 
 // ------------------------------------------------------------------ Piezas de lectura
 
@@ -117,10 +118,11 @@ function leerQuitar(sinAcentos: string): { texto: string; criterios: IdCriterio[
 }
 
 const sinTildes = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
-const redondear5000 = (n: number): number => Math.max(5000, Math.round(n / 5000) * 5000);
+/** El tope redondeado como se dice: de 5 000 en 5 000 en una venta y de 50 en 50 en un alquiler (que se paga por mes). */
+const redondearTope = (n: number, operacion: Operacion | null): number => (operacion === 'alquiler' ? Math.max(100, Math.round(n / 50) * 50) : Math.max(5000, Math.round(n / 5000) * 5000));
 
 const hayDatos = (c: Consulta): boolean =>
-  Boolean(c.tipo) || c.tipoCualquiera || c.precioMax !== null || Boolean(c.distrito) || c.dormitoriosMin !== null || c.areaMinM2 !== null || c.criterios.length > 0 || Boolean(c.trabajoLugar) || Boolean(c.lugarCerca);
+  Boolean(c.tipo) || c.tipoCualquiera || c.operacion !== null || c.precioMax !== null || Boolean(c.distrito) || c.dormitoriosMin !== null || c.areaMinM2 !== null || c.criterios.length > 0 || Boolean(c.trabajoLugar) || Boolean(c.lugarCerca);
 
 const copiar = (c: Consulta): Consulta => ({ ...c, criterios: c.criterios.map((x) => ({ ...x })), noDisponible: [...c.noDisponible], avisos: [...c.avisos], posiciones: [...c.posiciones] });
 
@@ -159,6 +161,14 @@ export function combinar(previa: Consulta, nueva: Consulta): Consulta {
   if (nueva.tipoCualquiera) {
     c.tipo = null;
     c.tipoCualquiera = true;
+  }
+  if (nueva.operacion) {
+    // Un tope de venta no es un tope de alquiler (el alquiler se paga por mes): al cambiar de operación se quita, salvo que se diga uno nuevo.
+    if ((previa.operacion ?? 'venta') !== nueva.operacion && nueva.precioMax === null) {
+      c.precioMax = null;
+      c.moneda = null;
+    }
+    c.operacion = nueva.operacion;
   }
   if (nueva.precioMax !== null) {
     c.precioMax = nueva.precioMax;
@@ -205,7 +215,7 @@ export function entender(crudo: string, ctx: ContextoEntender): Entendimiento {
   const quitar = avisos ? leerQuitar(sinAcentos) : { texto: sinAcentos, criterios: [], campos: [] as Campo[] };
   // Con una frase de «quitar» se lee el texto sin esa frase (y sin tildes); si no, el original, para no perder las tildes de los nombres de lugares.
   const textoALeer = quitar.texto === sinAcentos ? corregido : quitar.texto;
-  const nueva = interpretar(textoALeer, { distritos: ctx.distritos });
+  const nueva = interpretar(textoALeer, { distritos: ctx.distritos, operacion: previa?.operacion ?? null });
   const distrito = leerDistrito(normalizarFrase(textoALeer), ctx.distritos);
   if (distrito?.dicho) correcciones.push({ dicho: distrito.dicho, entendido: nombreBonito(distrito.d) });
 
@@ -236,10 +246,14 @@ export function entender(crudo: string, ctx: ContextoEntender): Entendimiento {
     }
     // Una frase que se basta sola (tipo más otro dato: «una casa en Cayma hasta 700 mil») es una búsqueda nueva y reemplaza la anterior;
     // lo corto («mejor una casa», «¿y en Cayma?», «hasta 350 mil», «sin el colegio») se suma a lo ya entendido.
-    const seBasta = nueva.intencion === 'buscar_avisos' && Boolean(nueva.tipo) && (Boolean(nueva.distrito) || nueva.precioMax !== null || nueva.criterios.length > 0 || nueva.dormitoriosMin !== null || nueva.areaMinM2 !== null || Boolean(nueva.trabajoLugar) || Boolean(nueva.lugarCerca));
+    const seBasta = nueva.intencion === 'buscar_avisos' && Boolean(nueva.tipo) && (nueva.operacion !== null || Boolean(nueva.distrito) || nueva.precioMax !== null || nueva.criterios.length > 0 || nueva.dormitoriosMin !== null || nueva.areaMinM2 !== null || Boolean(nueva.trabajoLugar) || Boolean(nueva.lugarCerca));
     if (seBasta && quitar.criterios.length === 0 && campos.size === 0 && factor === null) return salida('busqueda', nueva);
     const c = combinar(avisos, nueva);
     const cambios: string[] = [];
+    if (nueva.operacion && (avisos.operacion ?? 'venta') !== nueva.operacion) {
+      cambios.push('operacion');
+      if (avisos.precioMax !== null && c.precioMax === null) cambios.push('precio');
+    }
     for (const id of quitar.criterios) {
       if (!c.criterios.some((x) => x.id === id)) continue;
       c.criterios = c.criterios.filter((x) => x.id !== id);
@@ -252,7 +266,7 @@ export function entender(crudo: string, ctx: ContextoEntender): Entendimiento {
     if (factor !== null) {
       if (c.precioMax === null) necesita = 'precio';
       else {
-        c.precioMax = redondear5000(c.precioMax * factor);
+        c.precioMax = redondearTope(c.precioMax * factor, c.operacion);
         cambios.push('precio');
       }
     }
@@ -282,6 +296,7 @@ const VOCABULARIO_TIPO: Entrada<NonNullable<Consulta['tipo']>>[] = [
   ...(['terreno', 'terrenos', 'lote', 'lotes'] as const).map((texto) => ({ texto, valor: 'terreno' as const })),
   ...(['local', 'locales', 'tienda'] as const).map((texto) => ({ texto, valor: 'local' as const })),
   ...(['oficina', 'oficinas'] as const).map((texto) => ({ texto, valor: 'oficina' as const })),
+  ...(['cuarto', 'cuartos', 'habitacion', 'habitaciones'] as const).map((texto) => ({ texto, valor: 'cuarto' as const })),
 ];
 
 /** El tipo de inmueble de una respuesta corta: exacto, o con una errata aunque la palabra sea corta. */
@@ -301,7 +316,7 @@ const MONEDAS: Entrada<'PEN' | 'USD'>[] = [
 
 function responderPendiente(ctx: ContextoEntender, previa: Consulta, c1: string, t: string, salida: Salida, correcciones: Cambio[]): Entendimiento | null {
   const pendiente = ctx.pendiente!;
-  const nueva = interpretar(sinTildes(c1), { distritos: ctx.distritos });
+  const nueva = interpretar(sinTildes(c1), { distritos: ctx.distritos, operacion: previa.operacion });
   const pref = sinPreferencia(t) && t.split(' ').length <= 6;
   const sinPregunta = (extra: Partial<Entendimiento> = {}) => salida('respuesta', previa, { noSirvio: true, sinPreferencia: pref, ...extra });
   const respondida = (c: Consulta, extra: Partial<Entendimiento> = {}) => salida('respuesta', c, { respondio: pendiente, sinPreferencia: pref, ...extra });
@@ -328,7 +343,7 @@ function responderPendiente(ctx: ContextoEntender, previa: Consulta, c1: string,
     case 'precio': {
       if (SIN_TOPE.test(t) || pref) return respondida({ ...copiar(previa), precioMax: null, moneda: null });
       const monto = nueva.precioMax ?? leerMonto(t);
-      if (monto !== null && monto >= 5000) {
+      if (monto !== null && monto >= precioMinimo(nueva.operacion ?? previa.operacion)) {
         const moneda = nueva.moneda ?? leerMoneda(c1) ?? previa.moneda;
         return respondida({ ...combinar(previa, nueva), precioMax: monto, moneda });
       }
@@ -384,13 +399,14 @@ function responderPendiente(ctx: ContextoEntender, previa: Consulta, c1: string,
 // ------------------------------------------------------------------ Ajustes estructurados (los chips y botones de la interfaz)
 
 const idCriterio = z.enum(Object.keys(CRITERIOS) as [IdCriterio, ...IdCriterio[]]);
-const tipoInmueble = z.enum(['departamento', 'casa', 'terreno', 'local', 'oficina']);
+const tipoInmueble = z.enum(['departamento', 'casa', 'cuarto', 'terreno', 'local', 'oficina']);
 
 /** Lo que la interfaz le pide al asistente sin escribir: quitar o cambiar una parte de lo entendido, o empezar de nuevo. */
 export const ESQUEMA_AJUSTE = z.discriminatedUnion('accion', [
   z.object({ accion: z.literal('quitar'), campo: z.enum(CAMPOS) }),
   z.object({ accion: z.literal('quitar_criterio'), id: idCriterio }),
   z.object({ accion: z.literal('poner_tipo'), valor: z.union([tipoInmueble, z.literal('cualquiera')]) }),
+  z.object({ accion: z.literal('poner_operacion'), valor: z.enum(['venta', 'alquiler']) }),
   z.object({ accion: z.literal('poner_distrito'), valor: z.string().min(2).max(60) }),
   z.object({ accion: z.literal('poner_precio'), valor: z.number().positive().max(100_000_000), moneda: z.enum(['PEN', 'USD']) }),
   z.object({ accion: z.literal('poner_criterio'), id: idCriterio, metros: z.number().positive().max(50_000).optional() }),
@@ -422,6 +438,15 @@ export function aplicarAjuste(previa: Consulta | null, a: Ajuste, distritos: str
     case 'poner_tipo':
       c.tipo = a.valor === 'cualquiera' ? null : a.valor;
       c.tipoCualquiera = a.valor === 'cualquiera';
+      return c;
+    case 'poner_operacion':
+      // Un tope de precio es de su operación: al cambiar se quita. Sin búsqueda previa, se muestran los avisos de esa operación de cualquier tipo en vez de preguntar el tipo.
+      if ((c.operacion ?? 'venta') !== a.valor) {
+        c.precioMax = null;
+        c.moneda = null;
+      }
+      c.operacion = a.valor;
+      if (!c.tipo) c.tipoCualquiera = true;
       return c;
     case 'poner_distrito': {
       const d = distritos.find((x) => normalizar(x) === normalizar(a.valor));

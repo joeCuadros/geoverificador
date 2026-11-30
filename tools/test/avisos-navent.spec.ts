@@ -129,10 +129,10 @@ describe('Navent.parsearPagina: datos faltantes', () => {
     expect(r.avisos[0]).toMatchObject({ id_fuente: '1', precio: null, moneda: null, precio_m2: null, distrito: null, lat: null, dormitorios: null });
   });
 
-  it('ignora los avisos que no son de venta y los que no traen id o url', () => {
-    const alquiler = { postingId: '2', url: '/a-2.html', realEstateType: { name: 'Casas' }, priceOperationTypes: [{ operationType: { name: 'Alquiler' }, prices: [{ amount: 1000, currency: 'S/' }] }], mainFeatures: {} };
+  it('ignora los avisos de otra operación (ni venta ni alquiler) y los que no traen id o url', () => {
+    const traspaso = { postingId: '2', url: '/a-2.html', realEstateType: { name: 'Casas' }, priceOperationTypes: [{ operationType: { name: 'Traspaso' }, prices: [{ amount: 1000, currency: 'S/' }] }], mainFeatures: {} };
     const sinId = { url: '/a.html', priceOperationTypes: [] };
-    expect(Navent.parsearPagina(pagina([alquiler, sinId]), opciones).avisos).toEqual([]);
+    expect(Navent.parsearPagina(pagina([traspaso, sinId]), opciones).avisos).toEqual([]);
   });
 
   it('una página sin estado precargado se informa como formato inesperado', () => {

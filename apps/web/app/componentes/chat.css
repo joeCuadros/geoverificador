@@ -190,6 +190,19 @@
 
 /* Campo para escribir: pegado abajo, nunca encima del contenido (queda después del último mensaje) */
 .chat .compositor { position: sticky; bottom: 0; z-index: 20; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line-strong); box-shadow: 0 -8px 16px -12px rgba(0, 0, 0, .35); }
+/* Filtros de avisos: Venta o Alquiler (segmentos, uno siempre elegido) y Casa, Cuarto, Departamento (fichas que se activan y desactivan). Lo elegido se ve por el relleno y por la marca, no solo por el color. */
+.chat .filtros-avisos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: var(--sp-2); }
+.chat .filtros-grupo { display: flex; align-items: center; gap: var(--sp-2); }
+.chat .filtros-segmentos { display: inline-flex; border: 1px solid var(--tinta); border-radius: 10px; overflow: hidden; }
+.chat .filtros-fichas { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat .filtro-segmento, .chat .filtro-ficha { min-height: 44px; padding: 6px 14px; border: 0; background: var(--surface); color: var(--tinta); font-size: .92rem; font-weight: 600; line-height: 1.2; transition: background-color .15s, color .15s; }
+.chat .filtro-segmento + .filtro-segmento { border-left: 1px solid var(--tinta); }
+.chat .filtro-ficha { border: 1px solid var(--tinta-soft-line); border-radius: 999px; }
+.chat .filtro-segmento:hover:not(:disabled):not([aria-pressed='true']), .chat .filtro-ficha:hover:not(:disabled):not([aria-pressed='true']) { background: var(--tinta-soft); }
+.chat .filtro-segmento[aria-pressed='true'], .chat .filtro-ficha[aria-pressed='true'] { background: var(--tinta); color: var(--on-tinta); border-color: var(--tinta); }
+.chat .filtro-ficha[aria-pressed='true']::before { content: '✓'; content: '✓' / ''; margin-right: 6px; }
+.chat .filtros-avisos button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.chat .filtros-avisos button:disabled { opacity: .6; cursor: progress; }
 .chat .punto-elegido { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: var(--sp-2); padding: 8px 10px; border: 1px solid var(--tinta-soft-line); border-radius: 10px; background: var(--tinta-soft); font-size: .85rem; }
 .chat .punto-elegido p { display: flex; align-items: flex-start; gap: 8px; margin: 0; flex: 1 1 12rem; overflow-wrap: anywhere; }
 .chat .punto-elegido .icono { margin-top: 2px; color: var(--tinta); }

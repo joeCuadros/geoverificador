@@ -45,7 +45,7 @@ function distritoDeTexto(texto, conocidos) {
   return null;
 }
 
-const TIPOS_EN = { apartment: 'departamento', flat: 'departamento', house: 'casa', land: 'terreno', lot: 'terreno', plot: 'terreno', commercial: 'local', 'commercial space': 'local', office: 'oficina' };
+const TIPOS_EN = { apartment: 'departamento', flat: 'departamento', house: 'casa', room: 'cuarto', 'private room': 'cuarto', 'shared room': 'cuarto', land: 'terreno', lot: 'terreno', plot: 'terreno', commercial: 'local', 'commercial space': 'local', office: 'oficina' };
 /**
  * Pista de tipo en el título. Se usa para proyectos cuando la búsqueda mezclaba varios tipos y, en Marketplace, para decidir si un
  * ítem es un inmueble y de qué tipo.
@@ -54,6 +54,8 @@ function tipoDeTitulo(titulo) {
   if (typeof titulo !== 'string') return null;
   if (/\b((mini\s*)?departamentos?|dptos?\.?|deptos?|depas?|flats?|d[uú]plex)\b/i.test(titulo)) return 'departamento';
   if (/\bcasas?\b/i.test(titulo)) return 'casa';
+  // «2 habitaciones» describe un departamento o una casa; un cuarto en alquiler es «cuarto», «habitación amoblada»… sin cifra delante.
+  if (/(?<!\d\s?)\b(cuartos?|habitaci[oó]n(es)?)\b/i.test(titulo)) return 'cuarto';
   if (/\b(terrenos?|lotes?)\b/i.test(titulo)) return 'terreno';
   if (/\blocal(es)?\b/i.test(titulo)) return 'local';
   if (/\boficinas?\b/i.test(titulo)) return 'oficina';
@@ -94,8 +96,10 @@ function idDe(item, url) {
 /** Un ítem de scrapers_lat. → { aviso } | { descarte } | null (no mapeable). */
 function mapearScrapersLat(item, ctx) {
   if (!esObjeto(item)) return null;
+  // La operación del ítem; sin ella, la de la búsqueda que lo produjo (si fue una sola) y, si no, venta. Una que no es venta ni alquiler (traspaso, alquiler temporal) se descarta.
   const op = typeof item.operationType === 'string' ? item.operationType.trim() : '';
-  if (op && !/venta|sale|sell|compra|buy/i.test(op)) return { descarte: 'no_venta' };
+  const operacion = op ? E.normalizarOperacion(op) : ctx.operacionBusqueda === 'alquiler' ? 'alquiler' : 'venta';
+  if (!operacion) return { descarte: 'otra_operacion' };
   if (typeof item.url !== 'string' || !item.url.trim()) return null;
   const url = /^https?:\/\//i.test(item.url) ? item.url.trim() : ctx.base + (item.url.startsWith('/') ? '' : '/') + item.url.trim();
   const id = idDe(item, url);
@@ -129,6 +133,7 @@ function mapearScrapersLat(item, ctx) {
       url,
       titulo: item.title,
       tipo_portal: item.propertyType,
+      operacion,
       tipo_inmueble: tipo,
       es_proyecto: esProyecto,
       precio,
@@ -195,6 +200,8 @@ function mapearMarketplace(item, ctx) {
       id_fuente: id,
       url,
       titulo,
+      // Marketplace no trae un campo de operación: manda el título; si no la dice, la de la búsqueda (si fue una sola) y, si no, venta.
+      operacion: E.normalizarOperacion(titulo) ?? (ctx.operacionBusqueda === 'alquiler' ? 'alquiler' : 'venta'),
       tipo_inmueble: tipoDeTitulo(titulo),
       precio,
       moneda: parseado.moneda,
@@ -215,10 +222,11 @@ const MAPEADORES = { scrapers_lat: mapearScrapersLat, marketplace: mapearMarketp
 
 /**
  * Mapea una lista de ítems. Un ítem que falla se cuenta y no detiene a los demás.
- * → { avisos, noMapeados, descartados: { no_venta, vendido, fuera_de_zona, no_inmueble } }. `ctx`: { fuente, base?, actor, distritosConocidos, ahora }.
+ * → { avisos, noMapeados, descartados: { otra_operacion, vendido, fuera_de_zona, no_inmueble } }.
+ * `ctx`: { fuente, base?, actor, distritosConocidos, ahora, operacionBusqueda? } (`operacionBusqueda`: 'venta' | 'alquiler' si la búsqueda fue de una sola operación).
  */
 function mapearItems(items, tipo, ctx) {
-  const salida = { avisos: [], noMapeados: 0, descartados: { no_venta: 0, vendido: 0, fuera_de_zona: 0, no_inmueble: 0 } };
+  const salida = { avisos: [], noMapeados: 0, descartados: { otra_operacion: 0, vendido: 0, fuera_de_zona: 0, no_inmueble: 0 } };
   const mapear = MAPEADORES[tipo];
   if (!mapear) throw new Error(`Tipo de actor desconocido: ${tipo}`);
   if (!Array.isArray(items)) return salida;

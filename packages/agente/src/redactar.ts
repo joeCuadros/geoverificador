@@ -12,8 +12,9 @@ export const dolares = (n: number) => `US$ ${Math.round(n).toLocaleString('es-PE
 
 export function precioTexto(a: Salida<'buscar_avisos'>['avisos'][number]): string {
   if (a.precio === null) return 'precio no indicado';
-  const base = a.moneda === 'USD' ? dolares(a.precio) : soles(a.precio);
-  return a.moneda === 'USD' && a.precioPen !== null && a.tipoCambio !== null ? `${base} (≈ ${soles(a.precioPen)} al cambio de ${a.tipoCambio}, ${a.tipoCambioFecha})` : base;
+  // El precio de un alquiler es la renta mensual: se dice, para que no se lea como un precio de venta.
+  const base = (a.moneda === 'USD' ? dolares(a.precio) : soles(a.precio)) + (a.operacion === 'alquiler' ? ' al mes' : '');
+  return a.moneda === 'USD' && a.precioPen !== null && a.tipoCambio !== null ? `${base} (≈ ${soles(a.precioPen)}${a.operacion === 'alquiler' ? ' al mes' : ''} al cambio de ${a.tipoCambio}, ${a.tipoCambioFecha})` : base;
 }
 
 export const marca = (c: boolean | null) => (c === true ? '✔' : c === false ? '✘' : '?');

@@ -23,6 +23,7 @@ describe('Cli.parsearArgumentos', () => {
       fuentes: ['nexo', 'adondevivir', 'urbania'],
       distrito: null,
       tipo: 'todos',
+      operacion: 'venta',
       paginas: 2,
       salida: null,
       formato: 'json',

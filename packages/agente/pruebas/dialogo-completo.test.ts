@@ -182,7 +182,7 @@ describe('la conversación de punta a punta', () => {
 
   it('el saludo dice cuántos avisos hay y qué tan frescos son, con datos de la base', async () => {
     const r = await responder('hola', ESTADO_INICIAL, ctx());
-    expect(r.texto).toContain('Puedo buscar avisos de venta en Arequipa');
+    expect(r.texto).toContain('Puedo buscar avisos de venta y de alquiler en Arequipa');
     expect(r.titular).toMatch(/3 avisos vigentes/);
     expect(r.titular).toMatch(/1 distrito/);
     expect(r.cobertura?.vigentes).toBe(3);

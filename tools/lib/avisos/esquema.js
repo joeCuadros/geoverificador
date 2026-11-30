@@ -1,9 +1,11 @@
 /**
- * esquema.js — Esquema normalizado de los avisos de VENTA de inmuebles (puro, sin red). Lo usan todas las fuentes de
+ * esquema.js — Esquema normalizado de los avisos de VENTA y ALQUILER de inmuebles (puro, sin red). Lo usan todas las fuentes de
  * tools/lib/avisos/ y lo prueba tools/test/avisos-esquema.spec.ts.
  *
  * Reglas:
  *  - Un valor que la fuente no publica es null. Nunca se adivina ni se completa.
+ *  - `operacion` es 'venta' o 'alquiler'. El precio de un alquiler es el MENSUAL; nunca se mezcla con precios de venta y no tiene precio por m²
+ *    (ese dato es de venta). Si la fuente no dice la operación, se toma 'venta' (las fuentes solo de venta, como Nexo, no la dicen).
  *  - Solo hay campos del inmueble. No se guarda nombre del vendedor, teléfono, correo ni enlace a perfiles.
  *  - El distrito se normaliza con el mismo helper que usa descargar-precios.mjs (apps/estatica/public/js/precios.js): si coincide con un
  *    distrito de distritos_aqp.geojson se usa su nombre (MAYÚSCULAS, sin tildes salvo la Ñ); si no, el nombre normalizado.
@@ -13,7 +15,8 @@
 const Precios = require('../../../apps/estatica/public/js/precios.js');
 
 const OPERACION = 'venta';
-const TIPOS = ['departamento', 'casa', 'terreno', 'local', 'oficina'];
+const OPERACIONES = ['venta', 'alquiler'];
+const TIPOS = ['departamento', 'casa', 'cuarto', 'terreno', 'local', 'oficina'];
 
 /** Columnas del esquema, en el orden en que salen en JSON y CSV. */
 const COLUMNAS = [
@@ -88,13 +91,29 @@ function normalizarMoneda(v) {
   return null;
 }
 
-/** Tipo del esquema (departamento, casa, terreno, local, oficina) o null si el nombre del portal no se conoce. */
+/**
+ * 'venta' | 'alquiler' según cómo lo escriba el portal («Venta», «En alquiler», «arriendo», «rent»); null si no se reconoce. «Alquiler temporal» no es
+ * alquiler de vivienda para quedarse y devuelve null. Misma regla que normalizarOperacion de packages/dominio/src/avisos.ts.
+ */
+function normalizarOperacion(v) {
+  const t = texto(typeof v === 'string' ? v : '');
+  if (!t) return null;
+  const k = sinTildes(t);
+  if (/\b(temporal|temporada|vacacional)\b/.test(k)) return null;
+  const alquiler = /\b(alquiler(es)?|alquilar|alquila|arriendo|arrendar|renta|rentar|rent(al)?)\b/.test(k);
+  const venta = /\b(venta|vender|vende|vendo|comprar|compra|sale|sell|buy)\b/.test(k);
+  // «Se vende o alquila» no dice cuál: no se adivina.
+  return alquiler === venta ? null : alquiler ? 'alquiler' : 'venta';
+}
+
+/** Tipo del esquema (departamento, casa, cuarto, terreno, local, oficina) o null si el nombre del portal no se conoce. */
 function normalizarTipo(v) {
   const t = texto(typeof v === 'string' ? v : '');
   if (!t) return null;
   const k = sinTildes(t);
   if (/^departamentos?$|^desarrollos? verticales?$/.test(k)) return 'departamento';
   if (/^casas?$/.test(k)) return 'casa';
+  if (/^(cuartos?|habitacion(es)?)( amoblad[ao]s?| independientes?| individuales?)?$/.test(k)) return 'cuarto';
   if (/^terrenos?(\s*[/-]?\s*lotes?)?$|^lotes?$/.test(k)) return 'terreno';
   if (/^local(es)? comercial(es)?$|^local(es)?$/.test(k)) return 'local';
   if (/^oficinas?$/.test(k)) return 'oficina';
@@ -155,7 +174,7 @@ const coordenada = (v, limite) => {
 
 /**
  * Aviso normalizado con todas las columnas de COLUMNAS. `p` trae los campos ya extraídos por la fuente (cualquier campo
- * que no sea del esquema se ignora). Devuelve null si falta el identificador o el enlace.
+ * que no sea del esquema se ignora). Devuelve null si falta el identificador o el enlace, o si la fuente dio una operación que no es venta ni alquiler.
  * `contexto`: { ahora: Date, distritosConocidos: string[] }.
  */
 function crearAviso(p, contexto = {}) {
@@ -171,7 +190,12 @@ function crearAviso(p, contexto = {}) {
   const precioAlterno = positivo(p.precio_alterno);
   const areaTotal = positivo(p.area_total_m2);
   const areaConstruida = positivo(p.area_construida_m2);
-  const m2 = moneda === null ? { valor: null, base: null } : calcularPrecioM2({ precio, tipo, areaTotal, areaConstruida, esProyecto });
+  // Una operación que la fuente dio pero no se reconoce (traspaso, alquiler temporal…) no se toma por venta: el aviso no entra.
+  const dichaLaOperacion = p.operacion !== undefined && p.operacion !== null && p.operacion !== '';
+  const operacion = dichaLaOperacion ? normalizarOperacion(p.operacion) : OPERACION;
+  if (operacion === null) return null;
+  // El precio por m² es de venta: la renta mensual por m² es otra magnitud y no debe entrar en promedios de precio de venta.
+  const m2 = moneda === null || operacion !== 'venta' ? { valor: null, base: null } : calcularPrecioM2({ precio, tipo, areaTotal, areaConstruida, esProyecto });
 
   return {
     fuente: texto(p.fuente),
@@ -180,7 +204,7 @@ function crearAviso(p, contexto = {}) {
     titulo: texto(p.titulo),
     tipo_inmueble: tipo,
     tipo_portal: texto(p.tipo_portal),
-    operacion: OPERACION,
+    operacion,
     es_proyecto: esProyecto,
     precio,
     precio_max: positivo(p.precio_max),
@@ -228,12 +252,14 @@ function deduplicar(avisos) {
 
 module.exports = {
   OPERACION,
+  OPERACIONES,
   TIPOS,
   COLUMNAS,
   texto,
   numero,
   normalizarMoneda,
   normalizarTipo,
+  normalizarOperacion,
   resolverDistrito,
   fechaDia,
   calcularPrecioM2,
