@@ -118,9 +118,7 @@ test.describe('secciones plegables en un teléfono', () => {
     await boton(page, 'grupos').click();
     await expect(boton(page, 'servicios')).toHaveAttribute('aria-expanded', 'false');
     const id: string = e.servicios.filter((s: any) => s.grupo === grupo)[0].id;
-    await page.getByRole('tab', { name: 'Asistente' }).click();
     await marcadorDeServicio(page, id).dispatchEvent('click');
-    await expect(page.getByRole('tab', { name: 'Ficha del punto' })).toHaveAttribute('aria-selected', 'true');
     await expect(boton(page, 'servicios')).toHaveAttribute('aria-expanded', 'true');
     await expect(filaDeServicio(page, id).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
     await expect(mapa(page)).toHaveAttribute('data-servicios', /\d+/);

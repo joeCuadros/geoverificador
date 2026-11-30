@@ -6,7 +6,6 @@ import { abrir, abrirTablero, anillosDibujados, expect, mapa, preguntar, tablero
 
 type Pagina = import('@playwright/test').Page;
 const controles = (page: Pagina) => tablero(page).getByTestId('control-anillos');
-const irA = (page: Pagina, pestana: 'Asistente' | 'Ficha del punto') => page.getByRole('tab', { name: pestana }).click();
 
 test.describe('anillos en el mapa', () => {
   test.beforeEach(async ({ page }) => abrir(page));
@@ -25,12 +24,10 @@ test.describe('anillos en el mapa', () => {
 
   test('«muéstrame a 2 km» redibuja los anillos y «Restablecer» vuelve a 1 km y 1,5 km', async ({ page }) => {
     await abrirTablero(page);
-    await irA(page, 'Asistente');
     const respuesta = await preguntar(page, 'muéstrame a 2 km');
     await expect(respuesta).toContainText(/anillos de 2 km/i);
     await expect(mapa(page)).toHaveAttribute('data-anillos', /\|2000$/);
     await expect(mapa(page).locator('path.circulo-anillo')).toHaveCount(1);
-    await irA(page, 'Ficha del punto');
     // El tablero sigue al asistente: un solo anillo, con su radio en el campo, y mide de nuevo el entorno.
     await expect(controles(page).getByRole('spinbutton')).toHaveCount(1);
     await expect(controles(page).getByRole('spinbutton', { name: 'Anillo 1, radio en metros' })).toHaveValue('2000');
@@ -50,7 +47,6 @@ test.describe('anillos en el mapa', () => {
     await expect(tablero(page)).toHaveAttribute('data-estado', 'listo');
     // Lo que se cambió con el campo vale al hablar: el estado que se manda lleva los anillos.
     const pedido = page.waitForRequest((r) => r.url().endsWith('/api/agente') && r.method() === 'POST');
-    await irA(page, 'Asistente');
     await preguntar(page, '¿qué hay en el punto que elegí?');
     expect((await pedido).postDataJSON().estado.anillos).toEqual([800, 1500]);
   });
@@ -91,7 +87,6 @@ test.describe('anillos en el mapa', () => {
     await page.route('**/api/agente', (ruta) =>
       ruta.fulfill({ json: { texto: 'Te escucho.', titular: 'Te escucho.', tipo: 'info', modo: 'reglas', estado: { consulta: null, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: [] }, avisos: [], entendido: [], sugerencias: [], mapa: { lugares: [], sectores: [], pideViaje: false } } }),
     );
-    await irA(page, 'Asistente');
     await preguntar(page, 'hola');
     await expect(page.locator('.burbuja-agente').last()).toContainText('Te escucho.');
     await expect(mapa(page)).toHaveAttribute('data-anillos', /\|1000,1500$/);

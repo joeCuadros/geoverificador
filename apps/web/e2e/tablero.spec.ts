@@ -173,12 +173,10 @@ test.describe('tablero del entorno', () => {
     const grupo = grupoPequeno(e);
     await filaDeGrupo(page, grupo).getByRole('button').click();
     const id: string = e.servicios.filter((s: any) => s.grupo === grupo)[0].id;
-    await page.getByRole('tab', { name: 'Asistente' }).click();
     // El marcador puede quedar bajo otro (el de la ficha): se le manda el clic al marcador mismo.
     await marcadorDeServicio(page, id).dispatchEvent('click');
-    // El cambio de pestaña se anuncia y la fila queda elegida.
-    await expect(page.getByTestId('anuncio-de-pestana')).toContainText(/Ficha del punto/);
-    await expect(page.getByRole('tab', { name: 'Ficha del punto' })).toHaveAttribute('aria-selected', 'true');
+    // El cambio se anuncia y la fila queda elegida.
+    await expect(page.getByTestId('anuncio-de-pestana')).toContainText(/el servicio quedó resaltado/i);
     await expect(filaDeServicio(page, id).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -212,14 +210,14 @@ test.describe('tablero del entorno', () => {
     } else await expect(peligros).toContainText(/No hay peligros registrados/);
   });
 
-  test('el contenido de siempre de la ficha sigue ahí y el enlace «Entorno» lleva al tablero', async ({ page }) => {
+  test('el contenido de siempre de la ficha sigue ahí y el entorno por anillos es una capa propia, antes de los temas', async ({ page }) => {
     await abrirTablero(page);
     for (const id of ['construir', 'cerca', 'moverse', 'servicios', 'riesgos']) await expect(ficha(page).locator(`#ficha-g-${id}`)).toBeAttached();
-    const nav = ficha(page).getByRole('navigation', { name: 'Secciones de la ficha' });
-    await expect(nav.getByRole('link').first()).toHaveText('Entorno');
-    for (const texto of ['Qué comprobar', 'Límites']) await expect(nav.getByRole('link', { name: texto })).toBeVisible();
-    await nav.getByRole('link', { name: 'Entorno' }).click();
-    await expect(ficha(page).getByRole('heading', { level: 3, name: 'Entorno por anillos' })).toBeFocused();
+    for (const id of ['ficha-pasos', 'ficha-limites']) await expect(ficha(page).locator(`#${id}`)).toBeAttached();
+    // Orden de las capas: «En pocas palabras», «Entorno por anillos» y luego «Por tema» y «Antes de decidir».
+    const titulos = await ficha(page).locator('h3').evaluateAll((hs) => hs.map((h) => h.textContent?.trim()));
+    expect(titulos.slice(0, 4)).toEqual(['En pocas palabras', 'Entorno por anillos', 'Por tema', 'Antes de decidir']);
+    await expect(ficha(page).getByRole('heading', { level: 3, name: 'Entorno por anillos' })).toBeVisible();
   });
 
   test('si el servidor falla se dice con un botón «Reintentar», y al volver se muestran los datos', async ({ page }) => {

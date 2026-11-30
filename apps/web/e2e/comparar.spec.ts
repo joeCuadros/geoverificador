@@ -18,7 +18,7 @@ async function buscarAvisos(page: Page) {
 }
 
 test.describe('comparar avisos', () => {
-  test('la pestaña «Comparar» aparece al agregar un aviso, cuenta los elegidos y se va al quitarlos todos', async ({ page }) => {
+  test('la pestaña «Comparar» aparece junto a la ficha al agregar un aviso, cuenta los elegidos y se va al quitarlos todos', async ({ page }) => {
     await buscarAvisos(page);
     await expect(pestana(page, /^Comparar/)).toHaveCount(0);
     const primero = conBoton(page).nth(0).getByRole('button', { name: /comparar:/ });
@@ -32,10 +32,10 @@ test.describe('comparar avisos', () => {
     // Con uno solo se dice qué falta.
     await pestana(page, 'Comparar (1)').click();
     await expect(page.getByTestId('comparar')).toContainText(/Agrega al menos un aviso más/);
-    // Quitarlo deja las pestañas de siempre y vuelve al asistente.
+    // Quitarlo deja el lateral sin pestañas ni comparación (sin punto elegido tampoco queda ficha).
     await page.getByTestId('comparar').getByRole('button', { name: /^Quitar de la comparación:/ }).click();
     await expect(pestana(page, /^Comparar/)).toHaveCount(0);
-    await expect(pestana(page, 'Asistente')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('comparar')).toHaveCount(0);
   });
 
   test('dos avisos lado a lado: las columnas siguen el orden en que se agregaron y cada una trae su semáforo y sus servicios por anillo', async ({ page }) => {
@@ -79,21 +79,24 @@ test.describe('comparar avisos', () => {
     await expect(comparar.locator('[aria-current], [data-ganador], .destacado')).toHaveCount(0);
   });
 
-  test('el nombre de cada botón dice cuál aviso es, la tabla se desplaza con el teclado y las pestañas siguen con las flechas', async ({ page }) => {
+  test('el nombre de cada botón dice cuál aviso es, la tabla se desplaza con el teclado y las pestañas del lateral siguen con las flechas', async ({ page }) => {
     await buscarAvisos(page);
     await conBoton(page).nth(0).getByRole('button', { name: /comparar:/ }).click();
     await conBoton(page).nth(1).getByRole('button', { name: /comparar:/ }).click();
     const nombres = await conBoton(page).evaluateAll((ts) => ts.map((t) => t.querySelector('.aviso-nombre')?.textContent));
     await expect(conBoton(page).nth(0).getByRole('button', { name: `Quitar de comparar: ${nombres[0]}` })).toBeVisible();
-    await pestana(page, 'Asistente').focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(pestana(page, 'Ficha del punto')).toBeFocused();
+    // Con un punto elegido el lateral tiene dos pestañas, la ficha y la comparación, que se recorren con las flechas.
+    await page.getByRole('button', { name: 'Ver ficha del centro del mapa' }).click();
+    await expect(page.getByTestId('ficha')).toBeVisible();
+    await pestana(page, 'Ficha del punto').click();
+    await expect(pestana(page, 'Ficha del punto')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowRight');
     await expect(pestana(page, 'Comparar (2)')).toBeFocused();
     await expect(pestana(page, 'Comparar (2)')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('region', { name: /Comparación lado a lado/ })).toBeVisible();
     await page.keyboard.press('ArrowRight');
-    await expect(pestana(page, 'Asistente')).toBeFocused();
+    await expect(pestana(page, 'Ficha del punto')).toBeFocused();
+    await expect(pestana(page, 'Ficha del punto')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('End');
     await expect(pestana(page, 'Comparar (2)')).toBeFocused();
   });

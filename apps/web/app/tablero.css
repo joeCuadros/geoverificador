@@ -1,5 +1,5 @@
 /* El tablero del entorno (ADR 0009) y la comparación de avisos: anillos de servicio, semáforo, filas por grupo, servicios y peligros.
-   Mismos tokens que la ficha (sillar claro, tinta de plano). Los tres niveles del semáforo usan los colores de estado ya definidos (ok, ámbar, no), pero nunca van solos:
+   Mismos tokens que la ficha (paleta «Hogar cálido»: arena, marrón y terracota). Los tres niveles del semáforo usan los colores de estado ya definidos (ok, ámbar, no), pero nunca van solos:
    cada nivel tiene su dibujo (círculo con marca, triángulo con exclamación, rombo con cruz) y su palabra. Primero móvil; desde 900 px vive en el panel de la izquierda. */
 
 .tablero, .comparar {
@@ -149,7 +149,7 @@
 /* Comparar avisos */
 .comparar { display: grid; gap: var(--t-4); }
 .comparar h2 { margin: 0; font-size: 1.5rem; }
-.comparar-nota { max-width: 65ch; font-family: var(--serif); line-height: 1.55; color: var(--ink-2); }
+.comparar-nota { max-width: 65ch; font-family: var(--sans); line-height: 1.55; color: var(--ink-2); }
 .comparar-vacia { display: grid; gap: var(--t-2); color: var(--ink-2); }
 .comparar-acciones { display: flex; flex-wrap: wrap; gap: var(--t-2); }
 .comparar-envoltorio { overflow-x: auto; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }

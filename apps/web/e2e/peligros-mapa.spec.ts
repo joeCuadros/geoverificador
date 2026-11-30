@@ -99,10 +99,8 @@ test.describe('peligros en el mapa', () => {
     await abrirTablero(page);
     const fila = filaConMarcador(page);
     const id = (await fila.getAttribute('data-peligro'))!;
-    await page.getByRole('tab', { name: 'Asistente' }).click();
     await mapa(page).locator(`[data-peligro="${id}"]`).dispatchEvent('click');
-    await expect(page.getByTestId('anuncio-de-pestana')).toContainText(/el peligro quedó resaltado/);
-    await expect(page.getByRole('tab', { name: 'Ficha del punto' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('anuncio-de-pestana')).toContainText(/el peligro quedó resaltado/i);
     await expect(fila.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
   });
 
