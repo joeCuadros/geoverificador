@@ -128,9 +128,16 @@ describe('POST /api/agente', () => {
   it('no devuelve fotos, descripción ni datos del vendedor (ADR 0002): solo los campos del inmueble', async () => {
     process.env.AVISOS_PUBLICAR = 'todas';
     const j = await (await agente({ mensaje: 'un departamento en Yanahuara hasta 450 mil soles' })).json();
-    const permitidos = ['id', 'titulo', 'url', 'lat', 'lon', 'cumplidos', 'pedidos', 'precio', 'moneda', 'distrito'];
+    // `ubicacionAproximada` no es un dato del aviso: es el punto representativo de su distrito (dato público), solo con distrito, lat y lon, y nulo si el aviso trae coordenadas.
+    const permitidos = ['id', 'titulo', 'url', 'lat', 'lon', 'cumplidos', 'pedidos', 'precio', 'moneda', 'distrito', 'ubicacionAproximada'];
     expect(j.avisos.length).toBeGreaterThan(0);
-    for (const a of j.avisos) expect(Object.keys(a).sort()).toEqual([...permitidos].sort());
+    for (const a of j.avisos) {
+      expect(Object.keys(a).sort()).toEqual([...permitidos].sort());
+      if (a.ubicacionAproximada) {
+        expect(a.lat).toBeNull();
+        expect(Object.keys(a.ubicacionAproximada).sort()).toEqual(['distrito', 'lat', 'lon']);
+      }
+    }
   });
   it('responde 400 si el mensaje falta, está vacío o el cuerpo no es JSON', async () => {
     for (const cuerpo of [{}, { mensaje: '   ' }, { mensaje: 42 }, 'esto no es json']) {
