@@ -46,7 +46,7 @@ async function prepararBase() {
   fs.cpSync(CARPETA_BASE, CARPETA_SIN_PUBLICAR, { recursive: true });
 }
 
-const entornoBase = { ...process.env, NEXT_DIST_DIR: '.next-e2e', NEXT_TELEMETRY_DISABLED: '1', AGENTE_LIMITE_HORA: '100000', FICHA_LIMITE_HORA: '100000', BUSCAR_LIMITE_HORA: '100000' };
+const entornoBase = { ...process.env, NEXT_DIST_DIR: '.next-e2e', NEXT_TELEMETRY_DISABLED: '1', AGENTE_LIMITE_HORA: '100000', FICHA_LIMITE_HORA: '100000', BUSCAR_LIMITE_HORA: '100000', ENTORNO_LIMITE_HORA: '100000' };
 delete entornoBase.AVISOS_PUBLICAR;
 
 /** Las tres configuraciones: principal (publicación activada), sin publicar (ADR 0002 por omisión) y degradada (sin base y con límites bajos). */

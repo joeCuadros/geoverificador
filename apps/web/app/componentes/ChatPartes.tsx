@@ -183,7 +183,7 @@ const nombreBonito = (s: string) =>
     .replace(/(^|\s)\S/g, (c) => c.toUpperCase())
     .replace(/\s(Y|De|Del|La|El)\b/g, (m) => m.toLowerCase());
 
-function TarjetaAviso({ t, marcador, activo, onEnfocar, onVerFicha }: { t: Tarjeta; marcador: Marcador | null; activo: boolean; onEnfocar: (m: Marcador) => void; onVerFicha: (m: Marcador) => void }) {
+function TarjetaAviso({ t, marcador, activo, onEnfocar, onVerFicha, comparando, onComparar }: { t: Tarjeta; marcador: Marcador | null; activo: boolean; onEnfocar: (m: Marcador) => void; onVerFicha: (m: Marcador) => void; comparando: boolean; onComparar?: (aviso: { id: number; titulo: string }) => void }) {
   const url = enlaceSeguro(t.url);
   const datos = [t.tipo ? t.tipo.charAt(0).toUpperCase() + t.tipo.slice(1) : null, t.distrito ? nombreBonito(t.distrito) : null, t.areaM2 !== null ? `${numero(t.areaM2)} m²` : null, t.dormitorios !== null ? `${t.dormitorios} dormitorios` : null].filter(Boolean);
   // «US$ 23 695 (≈ S/ 80 728 al cambio de 3.407, 2026-11-12)»: el precio del aviso va grande y su conversión, con su cambio y su fecha, queda debajo.
@@ -278,19 +278,24 @@ function TarjetaAviso({ t, marcador, activo, onEnfocar, onVerFicha }: { t: Tarje
         ) : (
           <p className="aviso-sin-mapa">Sin ubicación conocida: no aparece en el mapa.</p>
         )}
+        {onComparar && marcador && (
+          <button type="button" className="boton-secundario boton-comparar" aria-pressed={comparando} aria-label={`${comparando ? 'Quitar de comparar' : 'Agregar a comparar'}: ${t.titulo}`} onClick={() => onComparar({ id: t.id, titulo: t.titulo })}>
+            {comparando ? 'Quitar de comparar' : 'Agregar a comparar'}
+          </button>
+        )}
       </div>
     </li>
   );
 }
 
-export function Resultados({ r, ubicados, activo, vivo, onEnfocar, onVerFicha }: { r: NonNullable<RespuestaApi['resultados']>; ubicados: Marcador[]; activo: number | null; vivo: boolean; onEnfocar: (m: Marcador) => void; onVerFicha: (m: Marcador) => void }) {
+export function Resultados({ r, ubicados, activo, vivo, onEnfocar, onVerFicha, comparados = [], onComparar }: { r: NonNullable<RespuestaApi['resultados']>; ubicados: Marcador[]; activo: number | null; vivo: boolean; onEnfocar: (m: Marcador) => void; onVerFicha: (m: Marcador) => void; comparados?: readonly number[]; onComparar?: (aviso: { id: number; titulo: string }) => void }) {
   const marcador = (id: number) => ubicados.find((m) => m.id === id) ?? null;
   const conMapa = r.tarjetas.filter((t) => marcador(t.id));
   const sinMapa = r.tarjetas.filter((t) => !marcador(t.id));
   const lista = (ts: Tarjeta[], clase: string) => (
     <ul className={clase} role="list">
       {ts.map((t) => (
-        <TarjetaAviso key={t.id} t={t} marcador={marcador(t.id)} activo={t.id === activo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} />
+        <TarjetaAviso key={t.id} t={t} marcador={marcador(t.id)} activo={t.id === activo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} comparando={comparados.includes(t.id)} onComparar={onComparar} />
       ))}
     </ul>
   );

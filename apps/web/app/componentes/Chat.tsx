@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import { aMarcadores, type Marcador } from '../../lib/marcadores.ts';
+import { estadoConAnillos, type AvisoAComparar } from '../../lib/tablero.ts';
 import { Comparacion, Entendido, FichaDelPunto, Narracion, Pensando, Resultados, Sugerencias } from './ChatPartes.tsx';
 import { coordenadasTexto } from './chat-formato.ts';
 import { IconoAlerta, IconoEnviar, IconoInfo, IconoMapa } from './Iconos.tsx';
@@ -60,6 +61,13 @@ interface Props {
   punto: PuntoElegido | null;
   onEnfocar: (m: Marcador) => void;
   onVerFicha: (m: Marcador) => void;
+  /** Los anillos de servicio que la persona tiene en pantalla (ADR 0009): se mandan con cada mensaje, así lo que cambió con los controles también vale al hablar. */
+  anillos: readonly number[];
+  /** Una respuesta que no es una búsqueda (la de «muéstrame a 2 km», por ejemplo) trae lo que hay que dibujar en el mapa sin tocar los avisos. */
+  onMapa?: (mapa: MapaDeRespuesta) => void;
+  /** Los avisos elegidos para comparar y cómo agregar o quitar uno. */
+  comparados?: readonly number[];
+  onComparar?: (aviso: AvisoAComparar) => void;
 }
 
 /**
@@ -72,7 +80,7 @@ interface Props {
  * Lectores de pantalla: el registro de la conversación NO es una región viva (si lo fuera, leería de nuevo todas las tarjetas de cada respuesta). Lo que se anuncia es
  * una sola vez el titular de la respuesta, por una única región `status` que existe siempre; el foco pasa a la burbuja cuando la respuesta viene de un botón.
  */
-export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha }: Props) {
+export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha, anillos, onMapa, comparados = [], onComparar }: Props) {
   const [turnos, setTurnos] = useState<TurnoChat[]>([{ id: 0, quien: 'agente', texto: BIENVENIDA }]);
   const [cargando, setCargando] = useState(false);
   const [agente, setAgente] = useState<EstadoDelAgente | null>(null);
@@ -180,7 +188,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
         return false;
       };
       try {
-        const cuerpo = { mensaje: texto, estado: estado.current ?? undefined, ajuste, punto: punto ? { lat: punto.lat, lon: punto.lon, etiqueta: punto.etiqueta } : undefined };
+        const cuerpo = { mensaje: texto, estado: estadoConAnillos(estado.current, anillos), ajuste, punto: punto ? { lat: punto.lat, lon: punto.lon, etiqueta: punto.etiqueta } : undefined };
         const r = await fetch('/api/agente', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) return falla(errorDelServidor(r.status, j.error));
@@ -195,6 +203,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
         const ubicados = aMarcadores(Array.isArray(resp.avisos) ? resp.avisos : []);
         // Una búsqueda (con o sin resultados) reemplaza los marcadores; un saludo, una pregunta o una ficha no los tocan.
         if (resp.tipo === 'resultado' || resp.tipo === 'vacio') onResultado(ubicados, resp.mapa ?? MAPA_VACIO);
+        else if (resp.mapa) onMapa?.(resp.mapa);
         llegada.current = Date.now();
         setTurnos((t) => [...t, { id: siguiente.current++, quien: 'agente', texto: titular, r: resp, ubicados }]);
         anunciar(titular);
@@ -206,7 +215,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
         if (tecleado) campo.current?.focus();
       }
     },
-    [anunciar, cargando, onResultado, punto],
+    [anillos, anunciar, cargando, onMapa, onResultado, punto],
   );
 
   async function alEnviar(f: FormEvent<HTMLFormElement>) {
@@ -275,7 +284,7 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha 
               )}
               {t.r?.comparacion && <Comparacion c={t.r.comparacion} />}
               {t.r?.ficha && <FichaDelPunto f={t.r.ficha} vivo={vivo} />}
-              {t.r?.resultados && <Resultados r={t.r.resultados} ubicados={t.ubicados ?? []} activo={activo} vivo={vivo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} />}
+              {t.r?.resultados && <Resultados r={t.r.resultados} ubicados={t.ubicados ?? []} activo={activo} vivo={vivo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} comparados={comparados} onComparar={onComparar} />}
               {t.r?.modo === 'modelo' && <p className="burbuja-modelo">La frase de apertura la redactó un modelo de lenguaje y se comprobó contra los datos; los avisos, cifras y fuentes salen de las herramientas.</p>}
               {vivo && t.r && <Entendido chips={t.r.entendido ?? []} deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
               {vivo && t.r && <Sugerencias lista={t.r.sugerencias ?? []} titulo="Respuestas rápidas" deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}

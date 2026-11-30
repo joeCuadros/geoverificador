@@ -4,6 +4,8 @@ import { etiquetaDeRadio, radioValido } from '../../lib/radio.ts';
 import type { LugarDeFicha } from '../../lib/reporte.ts';
 import type { LugarDeRespuesta, SectorDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
+import { ESTILO_DE_GRUPO, textoDeRadio, trazoDeForma, type ServicioConAnillo } from '../../lib/tablero.ts';
+import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import { colorSeguro, type DatosDeViaje } from './tipos.ts';
 
 type L = typeof Leaflet;
@@ -334,6 +336,104 @@ export function dibujarCirculo(L: L, grupo: Leaflet.LayerGroup, centro: { lat: n
   L.marker([centro.lat + radioM / METROS_POR_GRADO, centro.lon], { icon: icono, interactive: false, keyboard: false, pane: 'ficha' }).addTo(grupo);
   return circulo.getBounds();
 }
+
+/** A qué rumbo (grados desde el norte) va el rótulo de cada anillo: rumbos distintos para que los rótulos de anillos cercanos no se pisen. */
+const RUMBO_DE_ROTULO = [0, 50, -50] as const;
+
+/**
+ * Los anillos de servicio (ADR 0009): un círculo por radio alrededor del punto elegido, con su rótulo. Se distinguen por el trazo (continuo, de rayas, de puntos), no solo por el
+ * color: el primero es continuo y los demás discontinuos. `visibles` son los radios que se dibujan (los demás están ocultos). No son interactivos: no tapan los clics del mapa.
+ * Devuelve los límites del anillo visible más grande (null si no hay ninguno visible).
+ */
+export function dibujarAnillos(L: L, grupo: Leaflet.LayerGroup, centro: { lat: number; lon: number }, radios: readonly number[], visibles: readonly number[]): Leaflet.LatLngBounds | null {
+  let limites: Leaflet.LatLngBounds | null = null;
+  radios.forEach((radioM, i) => {
+    if (!radioValido(radioM) || !visibles.includes(radioM)) return;
+    const circulo = L.circle([centro.lat, centro.lon], { radius: radioM, renderer: L.svg({ pane: 'circulo' }), className: `circulo-anillo circulo-anillo-${Math.min(i, 2)}`, interactive: false, pane: 'circulo' }).addTo(grupo);
+    const rumbo = ((RUMBO_DE_ROTULO[Math.min(i, 2)] ?? 0) * Math.PI) / 180;
+    const span = document.createElement('span');
+    span.className = 'etiqueta-circulo';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = `Anillo ${i + 1}: ${textoDeRadio(radioM)}`;
+    const icono = L.divIcon({ className: 'etiqueta-circulo-caja', html: span, iconSize: [0, 0], iconAnchor: [0, 0] });
+    const lat = centro.lat + (radioM * Math.cos(rumbo)) / METROS_POR_GRADO;
+    const lon = centro.lon + (radioM * Math.sin(rumbo)) / (METROS_POR_GRADO * Math.cos((centro.lat * Math.PI) / 180));
+    L.marker([lat, lon], { icon: icono, interactive: false, keyboard: false, pane: 'ficha' }).addTo(grupo);
+    limites = circulo.getBounds();
+  });
+  return limites;
+}
+
+const NS_SVG = 'http://www.w3.org/2000/svg';
+
+/**
+ * El marcador de un servicio: la forma, la letra y el color de su grupo (ver `ESTILO_DE_GRUPO`): el color nunca es lo único que lo distingue. El contorno de resalte (`halo`)
+ * solo se ve cuando el marcador está activo (`ent-activo`), y entonces también crece: se distingue por el contorno y el tamaño, no por el color.
+ */
+export function iconoDeServicio(L: L, grupo: GrupoServicio, tamano = 26): Leaflet.DivIcon {
+  const e = ESTILO_DE_GRUPO[grupo];
+  const trazo = trazoDeForma(e.forma);
+  const span = document.createElement('span');
+  span.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(NS_SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('focusable', 'false');
+  const halo = document.createElementNS(NS_SVG, 'path');
+  halo.setAttribute('d', trazo);
+  halo.setAttribute('class', 'halo');
+  const figura = document.createElementNS(NS_SVG, 'path');
+  figura.setAttribute('d', trazo);
+  figura.setAttribute('class', 'figura');
+  figura.setAttribute('fill', e.color);
+  const letra = document.createElementNS(NS_SVG, 'text');
+  letra.setAttribute('x', '12');
+  letra.setAttribute('y', '16');
+  letra.setAttribute('text-anchor', 'middle');
+  letra.setAttribute('fill', colorDeTexto(e.color));
+  letra.textContent = e.letra;
+  svg.append(halo, figura, letra);
+  span.append(svg);
+  const area = areaDeToque(tamano);
+  return L.divIcon({ className: 'ent-servicio', html: span, iconSize: [area, area], iconAnchor: [area / 2, area / 2], popupAnchor: [0, -tamano / 2] });
+}
+
+export interface ServicioDibujado {
+  marcador: Leaflet.Marker;
+  servicio: ServicioConAnillo;
+}
+
+/**
+ * Los servicios de los anillos, un marcador por servicio con la forma de su grupo. Pasar el ratón por un marcador lo resalta también en el tablero (`alResaltar`) y tocarlo
+ * lo elige (`alElegir`). Los marcadores no entran en el orden del teclado (serían cientos): la lista de servicios del tablero es la vía con teclado a los mismos elementos.
+ */
+export function dibujarServicios(
+  L: L,
+  grupo: Leaflet.LayerGroup,
+  servicios: readonly ServicioConAnillo[],
+  describir: (s: ServicioConAnillo) => { titulo: string; lineas: string[] },
+  alResaltar: (id: string | null) => void,
+  alElegir: (id: string) => void,
+): Map<string, ServicioDibujado> {
+  const dibujados = new Map<string, ServicioDibujado>();
+  for (const s of servicios) {
+    const d = describir(s);
+    const marcador = L.marker([s.lat, s.lon], { icon: iconoDeServicio(L, s.grupo, servicios.length > 120 ? 20 : 26), title: d.titulo, keyboard: false, pane: 'puntos' })
+      .bindPopup(() => cuadro(d.titulo, d.lineas))
+      .on('mouseover', () => alResaltar(s.id))
+      .on('mouseout', () => alResaltar(null))
+      .on('click', () => alElegir(s.id))
+      .addTo(grupo);
+    const el = marcador.getElement();
+    el?.setAttribute('data-servicio', s.id);
+    el?.setAttribute('data-grupo', s.grupo);
+    el?.setAttribute('aria-hidden', 'true');
+    dibujados.set(s.id, { marcador, servicio: s });
+  }
+  return dibujados;
+}
+
+/** El nombre de un grupo para el título de un marcador. */
+export const etiquetaDeServicio = (s: ServicioConAnillo): string => `${etiquetaDeGrupo(s.grupo)}: ${s.nombre ?? 'sin nombre'}`;
 
 /**
  * Los lugares que el asistente ubicó (el trabajo, el otro lugar) y los sectores de la búsqueda de zonas (solo su centro: el contorno no está calculado).

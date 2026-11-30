@@ -124,3 +124,30 @@ export async function activarCapa(page: Page, titulo: string): Promise<void> {
   await abrirCapas(page);
   await casillaDeCapa(page, titulo).check();
 }
+
+/** El tablero del entorno (anillos, semáforo, grupos, servicios y peligros) dentro de la ficha. */
+export const tablero = (page: Page): Locator => page.getByTestId('tablero');
+
+/** Los anillos dibujados, tal como los anota el mapa en `data-anillos` («lat|lon|radios visibles»; vacío si no hay punto elegido). */
+export async function anillosDibujados(page: Page): Promise<{ lat: number; lon: number; radios: number[] } | null> {
+  const texto = (await mapa(page).getAttribute('data-anillos')) ?? '';
+  if (!texto) return null;
+  const [lat, lon, radios] = texto.split('|');
+  return { lat: Number(lat), lon: Number(lon), radios: radios ? radios.split(',').map(Number) : [] };
+}
+
+/** Elige el centro del mapa, espera el entorno de ese punto y devuelve lo que respondió GET /api/entorno. */
+export async function abrirTablero(page: Page) {
+  const respuesta = page.waitForResponse((r) => r.url().includes('/api/entorno') && r.status() === 200);
+  await page.getByRole('button', { name: 'Ver ficha del centro del mapa' }).click();
+  const entorno = await (await respuesta).json();
+  await expect(tablero(page)).toBeVisible();
+  await expect(tablero(page)).toHaveAttribute('data-estado', 'listo');
+  return entorno;
+}
+
+/** El marcador de un servicio en el mapa por su identificador (`lugar:12`). */
+export const marcadorDeServicio = (page: Page, id: string): Locator => page.locator(`.mapa [data-servicio="${id}"]`);
+
+/** La fila de un servicio en la lista del tablero. */
+export const filaDeServicio = (page: Page, id: string): Locator => tablero(page).locator(`li.t-servicio[data-servicio="${id}"]`);

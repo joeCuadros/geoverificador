@@ -34,7 +34,15 @@ test.describe('ficha y mapa', () => {
     for (const l of reporte.lugares) expect(titulos.some((t) => t.startsWith(l.nombre)), l.nombre).toBe(true);
     // Sin lugares de más: cada marcador es uno de la respuesta.
     for (const t of titulos) expect(nombres.some((n) => t.startsWith(n)), t).toBe(true);
-    await expect.poll(async () => (await vista(page)).zoom).toBeGreaterThan(antes.zoom);
+    // El mapa se encuadra sobre ellos (y sobre los anillos de servicio, que también se ven enteros): cada lugar queda dentro de la vista.
+    await expect.poll(async () => (await vista(page)).zoom).toBeGreaterThanOrEqual(antes.zoom);
+    const vistaDelMapa = (await mapa(page).boundingBox())!;
+    for (const caja of await page.locator('.ent-ficha').evaluateAll((es) => es.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }))) {
+      expect(caja.x).toBeGreaterThanOrEqual(vistaDelMapa.x);
+      expect(caja.x).toBeLessThanOrEqual(vistaDelMapa.x + vistaDelMapa.width);
+      expect(caja.y).toBeGreaterThanOrEqual(vistaDelMapa.y);
+      expect(caja.y).toBeLessThanOrEqual(vistaDelMapa.y + vistaDelMapa.height);
+    }
     // El punto elegido queda encima de los lugares.
     await expect(page.locator('.marcador-punto')).toHaveCount(1);
   });

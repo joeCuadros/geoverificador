@@ -8,6 +8,8 @@ import type { CapaInfo, CapaServida } from '../../lib/capas.ts';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
 import type { LugarDeFicha, ReporteDePunto } from '../../lib/reporte.ts';
+import { serviciosParaMapa, textoDeAnillo, textoDeDistancia, textoDeFuente as fuenteDeEntorno } from '../../lib/tablero.ts';
+import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import {
   PANE_DE_CAPA,
   abrirConEspacio,
@@ -16,18 +18,23 @@ import {
   claveDeElemento,
   crearPanes,
   cuadro,
+  dibujarAnillos,
   dibujarLugares,
   dibujarRespuesta,
+  dibujarServicios,
   dibujarViaje,
   elementosCercanos,
+  etiquetaDeServicio,
   iconoDeAviso,
   nombreDeAviso,
   type ElementoAbrible,
   type LugarDibujado,
+  type ServicioDibujado,
 } from './dibujo.ts';
 import { alAbrirSuperficie, avisarSuperficie, type EstadoCapa } from './interfaz.ts';
 import { PanelCapas, type ListaDeCapa } from './PanelCapas.tsx';
 import type { EstadoViaje, PuntoElegido } from './tipos.ts';
+import type { EntornoServido } from './useEntorno.ts';
 
 type Origen = PuntoElegido['origen'];
 
@@ -44,6 +51,18 @@ interface Props {
   lugarActivo: string | null;
   respuesta: MapaDeRespuesta;
   viaje: EstadoViaje;
+  /** Los radios de los anillos de servicio (ADR 0009) y los que la persona ocultó (se identifican por su radio). */
+  radios: readonly number[];
+  ocultos: readonly number[];
+  /** Lo que se midió alrededor del punto: de aquí salen los servicios que se dibujan. */
+  entorno: EntornoServido | null;
+  /** Solo se dibujan los servicios de este grupo (null: todos). */
+  grupoServicios: GrupoServicio | null;
+  /** El servicio resaltado (por el ratón o el foco, en el mapa o en el tablero) y el elegido (con un clic o un toque). */
+  servicioResaltado: string | null;
+  servicioElegido: string | null;
+  onResaltarServicio: (id: string | null) => void;
+  onServicio: (id: string) => void;
   onElegir: (lat: number, lon: number, origen: Origen, etiqueta: string | null) => void;
   onAviso: (m: Marcador) => void;
   onVerFichaAviso: (m: Marcador) => void;
@@ -69,14 +88,17 @@ const esperaMenosMovimiento = (): boolean => Boolean(window.matchMedia?.('(prefe
  * por ventana y zoom), lo más cercano de cada sección de la ficha, los avisos y los lugares que ubicó el asistente, y la combi o bus que midió.
  * Solo se carga en el navegador: Leaflet toca `window` al importarse.
  */
-export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarActivo, respuesta, viaje, onElegir, onAviso, onVerFichaAviso, onLugar }: Props) {
+export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarActivo, respuesta, viaje, radios, ocultos, entorno, grupoServicios, servicioResaltado, servicioElegido, onResaltarServicio, onServicio, onElegir, onAviso, onVerFichaAviso, onLugar }: Props) {
   const contenedor = useRef<HTMLDivElement>(null);
   const mapa = useRef<Leaflet.Map | null>(null);
   const leaflet = useRef<typeof Leaflet | null>(null);
-  const grupos = useRef<Record<'avisos' | 'lugares' | 'respuesta' | 'viaje', Leaflet.LayerGroup> | null>(null);
+  const grupos = useRef<Record<'avisos' | 'lugares' | 'respuesta' | 'viaje' | 'anillos' | 'servicios', Leaflet.LayerGroup> | null>(null);
   const marcaPunto = useRef<Leaflet.Marker | null>(null);
   const marcasAviso = useRef(new Map<number, Leaflet.Marker>());
   const lugaresDibujados = useRef(new Map<string, LugarDibujado>());
+  const serviciosDibujados = useRef(new Map<string, ServicioDibujado>());
+  const limitesAnillos = useRef<Leaflet.LatLngBounds | null>(null);
+  const radiosAjustados = useRef<string | null>(null);
   const capasDibujadas = useRef(new Map<string, Leaflet.GeoJSON>());
   const elementos = useRef(new Map<string, Map<string, ElementoAbrible>>());
   const cuadroAbierto = useRef<Leaflet.Popup | null>(null);
@@ -90,6 +112,8 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
   const alAviso = useRef(onAviso);
   const alVerFicha = useRef(onVerFichaAviso);
   const alLugar = useRef(onLugar);
+  const alResaltar = useRef(onResaltarServicio);
+  const alServicio = useRef(onServicio);
   const [listo, setListo] = useState(false);
   const [sinFondo, setSinFondo] = useState(false);
   const [capas, setCapas] = useState<CapaInfo[] | null>(null);
@@ -107,7 +131,9 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     alAviso.current = onAviso;
     alVerFicha.current = onVerFichaAviso;
     alLugar.current = onLugar;
-  }, [onElegir, onAviso, onVerFichaAviso, onLugar]);
+    alResaltar.current = onResaltarServicio;
+    alServicio.current = onServicio;
+  }, [onElegir, onAviso, onVerFichaAviso, onLugar, onResaltarServicio, onServicio]);
   useEffect(() => {
     activasRef.current = activas;
     capasRef.current = capas;
@@ -152,7 +178,7 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
         .addTo(m);
       L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(m);
       crearPanes(L, m);
-      grupos.current = { lugares: L.layerGroup().addTo(m), avisos: L.layerGroup().addTo(m), respuesta: L.layerGroup().addTo(m), viaje: L.layerGroup().addTo(m) };
+      grupos.current = { lugares: L.layerGroup().addTo(m), anillos: L.layerGroup().addTo(m), servicios: L.layerGroup().addTo(m), avisos: L.layerGroup().addTo(m), respuesta: L.layerGroup().addTo(m), viaje: L.layerGroup().addTo(m) };
       m.on('click', (e: Leaflet.LeafletMouseEvent) => alElegir.current(e.latlng.lat, e.latlng.lng, 'mapa', null));
       // Cuadros (ventanas emergentes): al abrirse con el teclado o con un clic, el foco entra al primer botón o enlace; al cerrarse, vuelve a donde estaba.
       m.on('popupopen', (e: Leaflet.PopupEvent) => {
@@ -225,6 +251,9 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
       cuadroAbierto.current = null;
       marcasAviso.current.clear();
       lugaresDibujados.current.clear();
+      serviciosDibujados.current.clear();
+      limitesAnillos.current = null;
+      radiosAjustados.current = null;
       mapa.current?.remove();
       mapa.current = null;
       grupos.current = null;
@@ -436,7 +465,10 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     lugaresDibujados.current = dibujarLugares(L, g, reporte.punto, reporte.lugares, (id) => alLugar.current(id));
     // El mapa acompaña a la ficha: encuadra el punto y lo que tiene cerca.
     const cercanos = reporte.lugares.filter((l: LugarDeFicha) => l.distanciaM !== null && l.distanciaM <= FICHA_RADIO_VISTA_M).map((l) => [l.lat, l.lon] as [number, number]);
-    if (cercanos.length) ajustar(L.latLngBounds([[reporte.punto.lat, reporte.punto.lon], ...cercanos]));
+    // Y los anillos que se ven: el círculo exterior entra entero en la vista.
+    const encuadre = L.latLngBounds([[reporte.punto.lat, reporte.punto.lon], ...cercanos]);
+    if (limitesAnillos.current) encuadre.extend(limitesAnillos.current);
+    if (cercanos.length || limitesAnillos.current) ajustar(encuadre);
     else mapa.current?.setView([reporte.punto.lat, reporte.punto.lon], 17, SIN_ANIMACION);
   }, [reporte, listo, ajustar]);
 
@@ -451,6 +483,63 @@ export function Mapa({ marcadores, avisoActivo, enfocar, punto, reporte, lugarAc
     ajustar(L.latLngBounds([[reporte.punto.lat, reporte.punto.lon], [l.lat, l.lon]]));
     conFoco(false, () => d.marcador.openPopup());
   }, [lugarActivo, reporte, ajustar]);
+
+  // ------------------------------------------------------------------ Anillos de servicio y servicios
+  // Los anillos van alrededor del punto elegido. Quedan a la vista del DOM: «lat|lon|radios visibles» (vacío si no hay punto). Si cambian los radios con el punto ya elegido
+  // (por el chat o por los controles del tablero), el mapa encuadra el anillo exterior.
+  useEffect(() => {
+    const L = leaflet.current;
+    const g = grupos.current?.anillos;
+    if (!listo || !L || !g) return;
+    g.clearLayers();
+    limitesAnillos.current = null;
+    if (!punto) {
+      contenedor.current?.setAttribute('data-anillos', '');
+      radiosAjustados.current = null;
+      return;
+    }
+    const visibles = radios.filter((r) => !ocultos.includes(r));
+    limitesAnillos.current = dibujarAnillos(L, g, punto, radios, visibles);
+    contenedor.current?.setAttribute('data-anillos', `${punto.lat.toFixed(5)}|${punto.lon.toFixed(5)}|${visibles.join(',')}`);
+    const clave = radios.join(',');
+    if (radiosAjustados.current !== null && radiosAjustados.current !== clave && limitesAnillos.current) ajustar(limitesAnillos.current, 17);
+    radiosAjustados.current = clave;
+  }, [punto, radios, ocultos, listo, ajustar]);
+
+  // Los servicios de los anillos: un marcador por servicio, con la forma y la letra de su grupo.
+  useEffect(() => {
+    const L = leaflet.current;
+    const g = grupos.current?.servicios;
+    if (!listo || !L || !g) return;
+    g.clearLayers();
+    serviciosDibujados.current = new Map();
+    if (!entorno || !punto) {
+      contenedor.current?.setAttribute('data-servicios', '');
+      return;
+    }
+    const lista = serviciosParaMapa(entorno.servicios, entorno.radios, { grupo: grupoServicios, ocultos });
+    const describir = (s: (typeof lista)[number]) => ({
+      titulo: etiquetaDeServicio(s),
+      lineas: [`${etiquetaDeGrupo(s.grupo)} · a ${textoDeDistancia(s.distanciaM)} del punto`, textoDeAnillo(s.anillo, entorno.radios), fuenteDeEntorno(entorno.fuentes, s.fuenteId)],
+    });
+    serviciosDibujados.current = dibujarServicios(L, g, lista, describir, (id) => alResaltar.current(id), (id) => alServicio.current(id));
+    contenedor.current?.setAttribute('data-servicios', String(lista.length));
+  }, [entorno, punto, grupoServicios, ocultos, listo]);
+
+  // El servicio resaltado o elegido se ve más grande y con contorno (también en el tablero: es el mismo identificador).
+  useEffect(() => {
+    for (const [id, d] of serviciosDibujados.current) d.marcador.getElement()?.classList.toggle('ent-activo', id === servicioResaltado || id === servicioElegido);
+  }, [servicioResaltado, servicioElegido, entorno, grupoServicios, ocultos, listo]);
+
+  // Desde la fila del tablero: el servicio elegido entra en la vista y abre su cuadro (sin quitarle el foco a la fila).
+  useEffect(() => {
+    const d = servicioElegido ? serviciosDibujados.current.get(servicioElegido) : null;
+    const m = mapa.current;
+    if (!d || !m) return;
+    if (!m.getBounds().contains(d.marcador.getLatLng())) m.panTo(d.marcador.getLatLng(), SIN_ANIMACION);
+    conFoco(false, () => d.marcador.openPopup());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [servicioElegido]);
 
   // ------------------------------------------------------------------ Lo que ubicó el asistente y el viaje
   useEffect(() => {

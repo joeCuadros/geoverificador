@@ -1,19 +1,25 @@
 'use client';
+import { ANILLOS_POR_OMISION } from '@geoverificador/dominio/anillos';
+import type { GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MapaDeRespuesta } from '../../lib/mapa-respuesta.ts';
 import type { Marcador } from '../../lib/marcadores.ts';
+import { alternarAvisoAComparar, alternarOculto, anillosDeRespuesta, MAX_COMPARAR, ocultosVigentes, type AvisoAComparar } from '../../lib/tablero.ts';
 import { Buscador } from './Buscador.tsx';
 import { Chat } from './Chat.tsx';
+import { CompararAvisos } from './CompararAvisos.tsx';
 import { Ficha } from './Ficha.tsx';
 import { Mapa } from './Mapa.tsx';
 import { Onboarding } from './Onboarding.tsx';
+import type { PropsTablero } from './TableroEntorno.tsx';
 import { MAPA_VACIO, type PuntoElegido } from './tipos.ts';
+import { useEntorno } from './useEntorno.ts';
 import { useFicha } from './useFicha.ts';
 import { useViaje } from './useViaje.ts';
 
 export type { PuntoElegido } from './tipos.ts';
 
-type Pestana = 'asistente' | 'ficha';
+type Pestana = 'asistente' | 'ficha' | 'comparar';
 
 /** El foco se perdió si no está en ningún control, o está en uno que ya no se ve (el botón de un resultado que se cerró, el del asistente que se ocultó). */
 function focoPerdido(): boolean {
@@ -23,6 +29,7 @@ function focoPerdido(): boolean {
 
 const MENSAJE_FICHA = 'Se abrió la pestaña «Ficha del punto».';
 const MENSAJE_ASISTENTE = 'Se abrió la pestaña «Asistente»: el aviso quedó resaltado.';
+const MENSAJE_SERVICIO = 'Se abrió la pestaña «Ficha del punto»: el servicio quedó resaltado en la lista.';
 
 /**
  * El espacio de trabajo: el mapa y, junto a él, el asistente y la ficha del punto elegido, que se influyen entre sí:
@@ -38,6 +45,16 @@ export function Aplicacion() {
   const [enfocar, setEnfocar] = useState<{ id: number; n: number } | null>(null);
   const [lugarActivo, setLugarActivo] = useState<string | null>(null);
   const [pestana, setPestana] = useState<Pestana>('asistente');
+  // Los anillos de servicio (ADR 0009): los radios que se miden y se dibujan (los que dice el asistente o los que cambia la persona en el tablero), cuáles se ocultaron
+  // (por su radio), el grupo de servicios que se filtra y el servicio resaltado (ratón o foco) o elegido (clic): el mismo identificador en el mapa y en el tablero.
+  const [radios, setRadios] = useState<number[]>(() => [...ANILLOS_POR_OMISION]);
+  const [ocultos, setOcultos] = useState<number[]>([]);
+  const [grupoServicios, setGrupoServicios] = useState<GrupoServicio | null>(null);
+  const [servicioResaltado, setServicioResaltado] = useState<string | null>(null);
+  const [servicioElegido, setServicioElegido] = useState<string | null>(null);
+  const [comparar, setComparar] = useState<AvisoAComparar[]>([]);
+  const radiosActuales = useRef(radios);
+  const compararActual = useRef(comparar);
   const [anuncio, setAnuncio] = useState('');
   // Cuántas veces se eligió un punto: al cambiar, si el foco se perdió, se lleva al título de la ficha.
   const [elecciones, setElecciones] = useState(0);
@@ -50,6 +67,9 @@ export function Aplicacion() {
 
   const { estado: ficha, reintentar } = useFicha(punto);
   const reporte = ficha.tipo === 'listo' ? ficha.reporte : null;
+  const lat = punto?.lat;
+  const lon = punto?.lon;
+  const entorno = useEntorno(lat !== undefined && lon !== undefined ? { tipo: 'punto', lat, lon } : null, radios);
 
   const aviso = useMemo(() => marcadores.find((m) => m.id === avisoActivo) ?? null, [marcadores, avisoActivo]);
   const trabajo = respuesta.lugares.find((l) => l.rol === 'trabajo') ?? null;
@@ -61,9 +81,50 @@ export function Aplicacion() {
     setPestana(destino);
   }, []);
 
+  /** Dice algo al lector de pantalla sin cambiar de pestaña (se vacía a los pocos segundos para que el mismo mensaje pueda repetirse). */
+  const decir = useCallback((texto: string) => {
+    setAnuncio(texto);
+    clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => setAnuncio(''), 5000);
+  }, []);
+
+  /** Cambia los radios de los anillos: los ocultos que ya no existen se olvidan y el servicio elegido (de otro anillo) se suelta. */
+  const cambiarRadios = useCallback((nuevos: number[]) => {
+    radiosActuales.current = nuevos;
+    setRadios(nuevos);
+    setOcultos((o) => ocultosVigentes(o, nuevos));
+    setServicioElegido(null);
+  }, []);
+
+  /** Los anillos que trajo una respuesta del asistente («muéstrame a 2 km»). Una respuesta sin ellos (anterior a los anillos) no los toca. */
+  const anillosDelAsistente = useCallback(
+    (mapa: MapaDeRespuesta) => {
+      const nuevos = anillosDeRespuesta(mapa, radiosActuales.current);
+      if (nuevos !== radiosActuales.current) cambiarRadios(nuevos);
+    },
+    [cambiarRadios],
+  );
+
+  const alternarComparar = useCallback(
+    (aviso: AvisoAComparar) => {
+      const r = alternarAvisoAComparar(compararActual.current, aviso);
+      if (r.lleno) {
+        decir(`Solo se pueden comparar ${MAX_COMPARAR} avisos. Quita uno para agregar otro.`);
+        return;
+      }
+      compararActual.current = r.lista;
+      setComparar(r.lista);
+      decir(r.lista.some((a) => a.id === aviso.id) ? `Aviso agregado a la comparación: ${r.lista.length} de ${MAX_COMPARAR}. Se abrió la pestaña «Comparar» junto a las demás.` : `Aviso quitado de la comparación: quedan ${r.lista.length}.`);
+    },
+    [decir],
+  );
+
   const elegir = useCallback((p: PuntoElegido) => {
     setPunto(p);
     setLugarActivo(null);
+    setGrupoServicios(null);
+    setServicioElegido(null);
+    setServicioResaltado(null);
     setElecciones((n) => n + 1);
     mostrar('ficha', MENSAJE_FICHA);
   }, [mostrar]);
@@ -71,11 +132,20 @@ export function Aplicacion() {
   const alResultado = useCallback((m: Marcador[], mapa: MapaDeRespuesta) => {
     setMarcadores(m);
     setRespuesta(mapa);
+    anillosDelAsistente(mapa);
     // Ningún aviso queda elegido de antemano: el orden de la lista no es una recomendación. La ruta al trabajo se dibuja para el aviso que la persona elige
     // con su tarjeta o su marcador (mientras no elija, se le dice).
     setAvisoActivo(null);
     setEnfocar(null);
-  }, []);
+  }, [anillosDelAsistente]);
+
+  const elegirServicio = useCallback(
+    (id: string) => {
+      setServicioElegido((actual) => (actual === id ? null : id));
+      mostrar('ficha', MENSAJE_SERVICIO);
+    },
+    [mostrar],
+  );
 
   const elegirLugar = useCallback((lugar: string) => {
     setLugarActivo(lugar);
@@ -84,6 +154,14 @@ export function Aplicacion() {
 
   // Anuncia el cambio de pestaña que hizo una acción del mapa o del buscador. Un solo texto fijo, aparte del de la ficha («Armando la ficha…», «… está lista»), que dice
   // la propia ficha: así no se oye dos veces lo mismo. Se vacía a los pocos segundos para que el mismo mensaje pueda repetirse.
+  useEffect(() => {
+    radiosActuales.current = radios;
+  }, [radios]);
+  useEffect(() => {
+    compararActual.current = comparar;
+    // Sin avisos que comparar, la pestaña «Comparar» no existe: se vuelve al asistente.
+    if (comparar.length === 0) setPestana((p) => (p === 'comparar' ? 'asistente' : p));
+  }, [comparar]);
   useEffect(() => {
     pestanaActual.current = pestana;
     if (!motivo.current) return;
@@ -113,7 +191,27 @@ export function Aplicacion() {
   const pestanas: { id: Pestana; texto: string }[] = [
     { id: 'asistente', texto: 'Asistente' },
     { id: 'ficha', texto: 'Ficha del punto' },
+    ...(comparar.length > 0 ? [{ id: 'comparar' as const, texto: `Comparar (${comparar.length})` }] : []),
   ];
+
+  /** Lo que la ficha muestra del entorno: el semáforo, los anillos, los grupos, los servicios y los peligros (mismo estado que el mapa). */
+  const tablero: PropsTablero = {
+    entorno,
+    radios,
+    ocultos,
+    grupo: grupoServicios,
+    servicioResaltado,
+    servicioElegido,
+    onRadios: cambiarRadios,
+    onReiniciarRadios: () => cambiarRadios([...ANILLOS_POR_OMISION]),
+    onAlternarAnillo: (radio) => setOcultos((o) => alternarOculto(o, radio)),
+    onGrupo: (g) => {
+      setGrupoServicios(g);
+      setServicioElegido(null);
+    },
+    onResaltarServicio: setServicioResaltado,
+    onServicio: elegirServicio,
+  };
 
   return (
     <div className="app">
@@ -137,6 +235,14 @@ export function Aplicacion() {
           lugarActivo={lugarActivo}
           respuesta={respuesta}
           viaje={viaje}
+          radios={radios}
+          ocultos={ocultos}
+          entorno={entorno.datos}
+          grupoServicios={grupoServicios}
+          servicioResaltado={servicioResaltado}
+          servicioElegido={servicioElegido}
+          onResaltarServicio={setServicioResaltado}
+          onServicio={elegirServicio}
           onElegir={(lat, lon, origen, etiqueta) => elegir({ lat, lon, origen, etiqueta })}
           onAviso={(m) => {
             // Un marcador resalta su tarjeta en el asistente.
@@ -165,11 +271,12 @@ export function Aplicacion() {
               className="pestana"
               onClick={() => setPestana(p.id)}
               onKeyDown={(e) => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                  const otra = p.id === 'asistente' ? 'ficha' : 'asistente';
-                  setPestana(otra);
-                  document.getElementById(`${id}-pestana-${otra}`)?.focus();
-                }
+                const i = pestanas.findIndex((x) => x.id === p.id);
+                const destino = e.key === 'ArrowRight' ? pestanas[(i + 1) % pestanas.length] : e.key === 'ArrowLeft' ? pestanas[(i - 1 + pestanas.length) % pestanas.length] : e.key === 'Home' ? pestanas[0] : e.key === 'End' ? pestanas[pestanas.length - 1] : null;
+                if (!destino) return;
+                e.preventDefault();
+                setPestana(destino.id);
+                document.getElementById(`${id}-pestana-${destino.id}`)?.focus();
               }}
             >
               {p.texto}
@@ -185,6 +292,10 @@ export function Aplicacion() {
             activo={avisoActivo}
             viaje={viaje}
             punto={punto}
+            anillos={radios}
+            onMapa={anillosDelAsistente}
+            comparados={comparar.map((a) => a.id)}
+            onComparar={alternarComparar}
             onEnfocar={(m) => {
               setAvisoActivo(m.id);
               setEnfocar((e) => ({ id: m.id, n: (e?.n ?? 0) + 1 }));
@@ -196,8 +307,28 @@ export function Aplicacion() {
           />
         </div>
         <div role="tabpanel" id={`${id}-panel-ficha`} aria-labelledby={`${id}-pestana-ficha`} hidden={pestana !== 'ficha'} className="cuerpo-panel">
-          <Ficha punto={punto} estado={ficha} onReintentar={reintentar} lugarActivo={lugarActivo} onLugar={elegirLugar} />
+          <Ficha punto={punto} estado={ficha} onReintentar={reintentar} lugarActivo={lugarActivo} onLugar={elegirLugar} tablero={tablero} />
         </div>
+        {comparar.length > 0 && (
+          <div role="tabpanel" id={`${id}-panel-comparar`} aria-labelledby={`${id}-pestana-comparar`} hidden={pestana !== 'comparar'} className="cuerpo-panel">
+            <CompararAvisos
+              avisos={comparar}
+              radios={radios}
+              onQuitar={(avisoId) => alternarComparar(comparar.find((a) => a.id === avisoId)!)}
+              onVaciar={() => {
+                compararActual.current = [];
+                setComparar([]);
+                decir('Comparación vaciada.');
+              }}
+              onVerFicha={(avisoId) => {
+                const m = marcadores.find((x) => x.id === avisoId);
+                if (!m) return;
+                setAvisoActivo(m.id);
+                elegir({ lat: m.lat, lon: m.lon, origen: 'aviso', etiqueta: m.titulo });
+              }}
+            />
+          </div>
+        )}
       </main>
       {/* Una sola región de estado, siempre presente (una que aparece con el texto ya puesto no siempre se lee). La ficha tiene la suya para «Armando…» y «… está lista». */}
       <p role="status" className="solo-lectores" data-testid="anuncio-de-pestana">
