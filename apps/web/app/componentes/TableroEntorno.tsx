@@ -1,20 +1,27 @@
 'use client';
 import { ANILLOS_POR_OMISION, LIMITES_ANILLOS } from '@geoverificador/dominio/anillos';
 import { etiquetaDeGrupo, type GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import {
   ajustarRadios,
   anuncioDeEntorno,
+  esIdDePeligro,
   filasDeGrupos,
+  MEDIA_ESTRECHA,
   mismosRadios,
+  resumenDeAnillos,
+  seccionesAbiertasPorOmision,
+  type SeccionDelTablero,
   serviciosParaMapa,
   textoDePorcentaje,
+  textoDeConteo,
   textoDeRadio,
 } from '../../lib/tablero.ts';
 import '../tablero.css';
 import { EstadoChip } from './FichaPartes.tsx';
 import { ListaPeligros } from './ListaPeligros.tsx';
 import { ListaServicios } from './ListaServicios.tsx';
+import { Plegable } from './Plegable.tsx';
 import { SemaforoIndicador } from './SemaforoIndicador.tsx';
 import { BarraDeNivel, BarrasPorAnillo, IconoGrupo, InsigniaDeNivel } from './TableroPartes.tsx';
 import type { EstadoEntorno } from './useEntorno.ts';
@@ -70,8 +77,7 @@ function ControlAnillos({ radios, ocultos, onRadios, onReiniciarRadios, onAltern
   };
 
   return (
-    <form className="t-anillos" noValidate onSubmit={alEnviar} aria-labelledby={`${id}-t`} data-testid="control-anillos">
-      <h4 id={`${id}-t`}>Anillos del mapa</h4>
+    <form className="t-anillos" noValidate onSubmit={alEnviar} aria-label="Anillos del mapa" data-testid="control-anillos">
       <p className="t-ayuda">
         Elige qué anillos se ven en el mapa y cambia su radio ({textoDeRadio(LIMITES_ANILLOS.minM)} a {textoDeRadio(LIMITES_ANILLOS.maxM)}, hasta {LIMITES_ANILLOS.maxAnillos} anillos). También puedes pedirlo en el asistente («muéstrame a 2 km»).
       </p>
@@ -127,6 +133,19 @@ function ControlAnillos({ radios, ocultos, onRadios, onReiniciarRadios, onAltern
   );
 }
 
+/** ¿La pantalla es estrecha (la ficha ocupa toda la pantalla)? Se vuelve a leer si cambia el tamaño o se gira el teléfono; en el servidor, no. */
+function useEstrecho(): boolean {
+  return useSyncExternalStore(
+    (aviso) => {
+      const m = window.matchMedia(MEDIA_ESTRECHA);
+      m.addEventListener('change', aviso);
+      return () => m.removeEventListener('change', aviso);
+    },
+    () => window.matchMedia(MEDIA_ESTRECHA).matches,
+    () => false,
+  );
+}
+
 /** El tablero del entorno de un punto (ADR 0009): el semáforo con su porqué, las filas por grupo, los anillos del mapa, los servicios y los peligros cercanos. */
 export function TableroEntorno(p: PropsTablero) {
   const { entorno, radios, ocultos, grupo, onGrupo } = p;
@@ -134,6 +153,17 @@ export function TableroEntorno(p: PropsTablero) {
   const filas = useMemo(() => (datos ? filasDeGrupos(datos) : []), [datos]);
   const [anuncio, setAnuncio] = useState('');
   const idGrupos = useId();
+  // Las secciones plegables: lo que la persona abrió o cerró manda; mientras no toque una, vale el valor por omisión de esta pantalla (en el teléfono, solo los anillos abiertos).
+  const estrecho = useEstrecho();
+  const [elegidas, setElegidas] = useState<Partial<Record<SeccionDelTablero, boolean>>>({});
+  const abierta = (s: SeccionDelTablero): boolean => elegidas[s] ?? seccionesAbiertasPorOmision(estrecho)[s];
+  const alternar = (s: SeccionDelTablero) => setElegidas((e) => ({ ...e, [s]: !(e[s] ?? seccionesAbiertasPorOmision(estrecho)[s]) }));
+  // Un servicio o un peligro que se elige desde el mapa abre la sección donde está su fila, para que se vea resaltada.
+  useEffect(() => {
+    if (!p.servicioElegido) return;
+    const s: SeccionDelTablero = esIdDePeligro(p.servicioElegido) ? 'peligros' : 'servicios';
+    setElegidas((e) => (e[s] ? e : { ...e, [s]: true }));
+  }, [p.servicioElegido]);
 
   // Cuando llegan datos nuevos (otro punto, otros radios) se anuncia una sola vez, en una región de estado que siempre existe.
   useEffect(() => {
@@ -144,6 +174,12 @@ export function TableroEntorno(p: PropsTablero) {
   const actualizando = entorno.tipo === 'cargando' && Boolean(datos);
   const enMapa = datos ? serviciosParaMapa(datos.servicios, datos.radios, { grupo, ocultos }).length : 0;
   const candidatos = datos ? serviciosParaMapa(datos.servicios, datos.radios, { grupo, ocultos, tope: Infinity }).length : 0;
+
+  const controles = (
+    <Plegable titulo="Anillos del mapa" resumen={resumenDeAnillos(radios, ocultos)} seccion="anillos" abierto={abierta('anillos')} onAlternar={() => alternar('anillos')}>
+      <ControlAnillos radios={radios} ocultos={ocultos} onRadios={p.onRadios} onReiniciarRadios={p.onReiniciarRadios} onAlternarAnillo={p.onAlternarAnillo} />
+    </Plegable>
+  );
 
   return (
     <section id="ficha-entorno" className="tablero" aria-labelledby="tablero-titulo" aria-busy={entorno.tipo === 'cargando'} data-testid="tablero" data-estado={entorno.tipo}>
@@ -157,7 +193,8 @@ export function TableroEntorno(p: PropsTablero) {
         Cuántos servicios hay alrededor del punto, a qué distancia y de qué fuente salen. El semáforo combina esos conteos con pesos que están a la vista: describe qué tan servido está el lugar según los datos, no dice dónde conviene vivir.
       </p>
 
-      <ControlAnillos radios={radios} ocultos={ocultos} onRadios={p.onRadios} onReiniciarRadios={p.onReiniciarRadios} onAlternarAnillo={p.onAlternarAnillo} />
+      {/* Con datos, los controles van después del semáforo (lo primero que se quiere ver); sin ellos (cargando o con error) van aquí, para poder cambiar los radios. */}
+      {!datos && controles}
 
       {entorno.tipo === 'cargando' && !datos && (
         <p className="t-estado" data-testid="entorno-cargando">
@@ -182,69 +219,87 @@ export function TableroEntorno(p: PropsTablero) {
           )}
           <SemaforoIndicador entorno={datos} />
 
-          <div className="t-grupos">
-            <h4 id={`${idGrupos}-t`}>Por grupo de servicio</h4>
-            <p className="t-ayuda">Cada fila cuenta los servicios del grupo dentro de cada anillo. Toca un grupo para ver solo sus servicios en el mapa y en la lista.</p>
-            {grupo && (
-              <button type="button" className="boton-secundario t-quitar-filtro" onClick={() => onGrupo(null)}>
-                Grupo: {etiquetaDeGrupo(grupo)}. Quitar filtro
-              </button>
-            )}
-            <ul className="t-filas" aria-labelledby={`${idGrupos}-t`}>
-              {filas.map((f) => (
-                <li key={f.grupo} className={`t-fila nivel-${f.nivel}${f.contabiliza ? '' : ' t-fila-sin-peso'}`} data-grupo={f.grupo} data-nivel={f.nivel}>
-                  <button type="button" className="t-fila-boton" aria-pressed={grupo === f.grupo} aria-label={`Filtrar por ${f.etiqueta}`} aria-describedby={`${idGrupos}-${f.grupo}`} onClick={() => onGrupo(grupo === f.grupo ? null : f.grupo)}>
-                    <span id={`${idGrupos}-${f.grupo}`} className="t-fila-datos">
-                      <span className="t-fila-cab">
-                        <IconoGrupo grupo={f.grupo} />
-                        <span className="t-fila-nombre">{f.etiqueta}</span>
-                        <InsigniaDeNivel nivel={f.nivel} />
-                        <span className="t-pct">
-                          {textoDePorcentaje(f.pct)}
-                          <span className="solo-lectores"> de la meta</span>
+          {controles}
+
+          <Plegable
+            titulo="Por grupo de servicio"
+            resumen={grupo ? `filtro: ${etiquetaDeGrupo(grupo)}` : textoDeConteo(filas.length, 'grupo', 'grupos')}
+            seccion="grupos"
+            abierto={abierta('grupos')}
+            onAlternar={() => alternar('grupos')}
+          >
+            <div className="t-grupos">
+              <p className="t-ayuda">Cada fila cuenta los servicios del grupo dentro de cada anillo. Toca un grupo para ver solo sus servicios en el mapa y en la lista.</p>
+              {grupo && (
+                <button type="button" className="boton-secundario t-quitar-filtro" onClick={() => onGrupo(null)}>
+                  Grupo: {etiquetaDeGrupo(grupo)}. Quitar filtro
+                </button>
+              )}
+              <ul className="t-filas" aria-label="Por grupo de servicio">
+                {filas.map((f) => (
+                  <li key={f.grupo} className={`t-fila nivel-${f.nivel}${f.contabiliza ? '' : ' t-fila-sin-peso'}`} data-grupo={f.grupo} data-nivel={f.nivel}>
+                    <button type="button" className="t-fila-boton" aria-pressed={grupo === f.grupo} aria-label={`Filtrar por ${f.etiqueta}`} aria-describedby={`${idGrupos}-${f.grupo}`} onClick={() => onGrupo(grupo === f.grupo ? null : f.grupo)}>
+                      <span id={`${idGrupos}-${f.grupo}`} className="t-fila-datos">
+                        <span className="t-fila-cab">
+                          <IconoGrupo grupo={f.grupo} />
+                          <span className="t-fila-nombre">{f.etiqueta}</span>
+                          <InsigniaDeNivel nivel={f.nivel} />
+                          <span className="t-pct">
+                            {textoDePorcentaje(f.pct)}
+                            <span className="solo-lectores"> de la meta</span>
+                          </span>
                         </span>
+                        <BarraDeNivel pct={f.pct} nivel={f.nivel} umbrales={datos.pesos.umbrales} />
+                        <BarrasPorAnillo fila={f} />
+                        {!f.contabiliza && <span className="t-nota">Se cuenta y se muestra, pero no suma ni resta en el semáforo (peso 0).</span>}
+                        {f.ausente && <span className="t-nota">Sin servicios de este grupo en los datos dentro de los anillos: puede ser un dato no cargado de la zona.</span>}
                       </span>
-                      <BarraDeNivel pct={f.pct} nivel={f.nivel} umbrales={datos.pesos.umbrales} />
-                      <BarrasPorAnillo fila={f} />
-                      {!f.contabiliza && <span className="t-nota">Se cuenta y se muestra, pero no suma ni resta en el semáforo (peso 0).</span>}
-                      {f.ausente && <span className="t-nota">Sin servicios de este grupo en los datos dentro de los anillos: puede ser un dato no cargado de la zona.</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Plegable>
 
-          {enMapa < candidatos && (
-            <p className="t-ayuda" data-testid="nota-cupo-mapa">
-              El mapa dibuja {enMapa} de {candidatos} servicios (los más cercanos de cada grupo) para que se pueda leer; la lista de abajo trae todos. Filtra por grupo para ver todos los de uno.
-            </p>
-          )}
-          <ListaServicios
-            servicios={datos.servicios}
-            radios={datos.radios}
-            fuentes={datos.fuentes}
-            grupo={grupo}
-            onGrupo={onGrupo}
-            servicioResaltado={p.servicioResaltado}
-            servicioElegido={p.servicioElegido}
-            onResaltarServicio={p.onResaltarServicio}
-            onServicio={p.onServicio}
-          />
-
-          <div className="t-peligros" data-testid="peligros">
-            <h4>Peligros cercanos</h4>
-            <p className="t-ayuda">Es contexto de riesgo tomado de los datos, no una evaluación de peligro. Los más cercanos restan puntos al semáforo, con un tope.</p>
-            <ListaPeligros
-              peligros={datos.peligros}
+          <Plegable
+            titulo="Servicios cercanos"
+            resumen={grupo ? `${etiquetaDeGrupo(grupo)}: ${textoDeConteo(datos.servicios.filter((s) => s.grupo === grupo).length, 'servicio', 'servicios')}` : textoDeConteo(datos.servicios.length, 'servicio', 'servicios')}
+            seccion="servicios"
+            abierto={abierta('servicios')}
+            onAlternar={() => alternar('servicios')}
+          >
+            {enMapa < candidatos && (
+              <p className="t-ayuda" data-testid="nota-cupo-mapa">
+                El mapa dibuja {enMapa} de {candidatos} servicios (los más cercanos de cada grupo) para que se pueda leer; la lista de abajo trae todos. Filtra por grupo para ver todos los de uno.
+              </p>
+            )}
+            <ListaServicios
+              servicios={datos.servicios}
               radios={datos.radios}
               fuentes={datos.fuentes}
-              peligroResaltado={p.servicioResaltado}
-              peligroElegido={p.servicioElegido}
-              onResaltar={p.onResaltarServicio}
-              onElegir={p.onServicio}
+              grupo={grupo}
+              onGrupo={onGrupo}
+              servicioResaltado={p.servicioResaltado}
+              servicioElegido={p.servicioElegido}
+              onResaltarServicio={p.onResaltarServicio}
+              onServicio={p.onServicio}
             />
-          </div>
+          </Plegable>
+
+          <Plegable titulo="Peligros cercanos" resumen={textoDeConteo(datos.peligros.length, 'peligro', 'peligros')} seccion="peligros" abierto={abierta('peligros')} onAlternar={() => alternar('peligros')}>
+            <div className="t-peligros" data-testid="peligros">
+              <p className="t-ayuda">Es contexto de riesgo tomado de los datos, no una evaluación de peligro. Los más cercanos restan puntos al semáforo, con un tope.</p>
+              <ListaPeligros
+                peligros={datos.peligros}
+                radios={datos.radios}
+                fuentes={datos.fuentes}
+                peligroResaltado={p.servicioResaltado}
+                peligroElegido={p.servicioElegido}
+                onResaltar={p.onResaltarServicio}
+                onElegir={p.onServicio}
+              />
+            </div>
+          </Plegable>
 
           <details className="f-mas t-fuentes">
             <summary>Fuentes de estos datos ({Object.keys(datos.fuentes).length})</summary>

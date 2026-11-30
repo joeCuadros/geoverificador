@@ -203,7 +203,7 @@ test.describe('tablero del entorno', () => {
   test('los peligros cercanos se listan con su distancia, su anillo y su fuente, y se aclara que son contexto', async ({ page }) => {
     const e = await abrirTablero(page);
     const peligros = tablero(page).getByTestId('peligros');
-    await expect(peligros.getByRole('heading', { name: 'Peligros cercanos' })).toBeVisible();
+    await expect(tablero(page).getByRole('heading', { name: /^Peligros cercanos/ })).toBeVisible();
     await expect(peligros).toContainText(/contexto de riesgo/);
     if (e.peligros.length) {
       await expect(peligros.locator('li.t-peligro')).toHaveCount(e.peligros.length);
@@ -247,6 +247,9 @@ test.describe('tablero del entorno en un teléfono', () => {
   test('cabe en 375 px sin desplazamiento horizontal y sus controles miden al menos 44 px', async ({ page }) => {
     await abrir(page);
     await abrirTablero(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // En el teléfono las filas por grupo empiezan cerradas: se abren para medir sus botones.
+    await tablero(page).getByRole('button', { name: /^Por grupo de servicio/ }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     for (const boton of [tablero(page).getByRole('button', { name: '¿Por qué?' }), tablero(page).locator('li.t-fila button').first(), tablero(page).getByRole('button', { name: 'Agregar anillo' })]) {
       const caja = (await boton.boundingBox())!;

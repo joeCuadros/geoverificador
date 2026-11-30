@@ -59,7 +59,6 @@ export function ListaServicios({ servicios, radios, fuentes, grupo, onGrupo, ser
 
   return (
     <div className="t-servicios" data-testid="lista-servicios">
-      <h4 id={`${id}-t`}>Servicios cercanos</h4>
       <div className="t-filtros">
         <div role="group" aria-label="Mostrar servicios hasta" className="t-segmentos">
           <button type="button" className="t-segmento" aria-pressed={anilloVigente === null} onClick={() => setHastaAnillo(null)}>
@@ -80,7 +79,7 @@ export function ListaServicios({ servicios, radios, fuentes, grupo, onGrupo, ser
       <p className="t-cuenta" aria-live="polite" aria-atomic="true" data-testid="cuenta-servicios">
         {cuenta}
       </p>
-      <ul ref={lista} className="t-lista" aria-labelledby={`${id}-t`}>
+      <ul ref={lista} className="t-lista" aria-label="Servicios cercanos">
         {visibles.map((s) => {
           const activo = s.id === servicioResaltado || s.id === servicioElegido;
           const idDatos = `${id}-${s.id.replace(/[^a-zA-Z0-9]/g, '-')}`;

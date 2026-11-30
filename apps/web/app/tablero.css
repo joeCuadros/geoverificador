@@ -25,6 +25,20 @@
 .t-cuerpo.t-actualizando { opacity: .6; transition: opacity .15s ease-out; }
 .t-error { display: grid; gap: var(--t-2); justify-items: start; }
 
+/* Secciones plegables (acordeón): el encabezado es un botón de 44 px con el título, un resumen y una flecha; cerrada, la sección solo ocupa su encabezado. */
+.t-plegable { display: grid; gap: var(--t-3); min-width: 0; }
+.t-plegable-cab { margin: 0; }
+.tablero h4.t-plegable-cab { font-size: 1rem; }
+.t-plegable-boton { display: flex; align-items: center; gap: var(--t-2); flex-wrap: wrap; width: 100%; min-height: 44px; padding: 8px var(--t-3); text-align: left; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--ink); font-size: 1rem; font-weight: 700; transition: background-color .15s ease-out; }
+.t-plegable-boton:hover:not(:disabled) { background: var(--tinta-soft); }
+.t-plegable-boton[aria-expanded='true'] { border-color: var(--tinta-soft-line); }
+.t-plegable-titulo { flex: 1 1 auto; min-width: 0; }
+.t-plegable-resumen { flex: 0 1 auto; font-size: .85rem; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.t-plegable-flecha { flex: none; margin-left: auto; transition: transform .15s ease-out; }
+.t-plegable-boton[aria-expanded='true'] .t-plegable-flecha { transform: rotate(180deg); }
+.t-plegable-cuerpo { display: grid; gap: var(--t-3); min-width: 0; }
+.t-plegable-cuerpo[hidden] { display: none; }
+
 /* Niveles del semáforo: icono + palabra + color */
 .nivel { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px 1px 6px; border: 1px solid transparent; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; }
 .nivel-icono { flex: none; }
@@ -154,10 +168,12 @@
 .comparar tr.cmp-global > * { background: var(--surface-2); }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-fila-boton, .t-servicio-boton, .t-peligro-boton, .t-cuerpo.t-actualizando { transition: none; }
+  .t-fila-boton, .t-servicio-boton, .t-peligro-boton, .t-plegable-boton, .t-plegable-flecha, .t-cuerpo.t-actualizando { transition: none; }
 }
 
 @media print {
+  .t-plegable-cuerpo[hidden] { display: grid !important; }
+  .t-plegable-flecha { display: none; }
   .t-anillos, .t-quitar-filtro, .t-mas, .t-segmentos, .sem-porque-boton { display: none !important; }
   .sem-porque[hidden] { display: grid !important; }
   .t-fila-boton, .t-servicio-boton, .t-peligro-boton { border: 0; padding: 0; background: transparent !important; box-shadow: none !important; }

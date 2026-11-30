@@ -426,3 +426,29 @@ export function construirComparacion(columnas: readonly ColumnaDeComparacion[], 
     })),
   };
 }
+
+// ------------------------------------------------------------------ Secciones plegables
+
+export type SeccionDelTablero = 'anillos' | 'grupos' | 'servicios' | 'peligros';
+
+/** La consulta de pantalla estrecha: por debajo de 900 px la ficha ocupa toda la pantalla (desde 900 px vive en el panel de la izquierda). */
+export const MEDIA_ESTRECHA = '(max-width: 899px)';
+
+/**
+ * Qué secciones del tablero empiezan abiertas. El semáforo (que no se pliega) y los controles de los anillos siempre; en pantalla estrecha, donde el tablero llegaba a medir
+ * miles de píxeles, las filas por grupo, los servicios y los peligros empiezan cerrados y dicen cuántos traen en su encabezado.
+ */
+export function seccionesAbiertasPorOmision(estrecho: boolean): Record<SeccionDelTablero, boolean> {
+  return { anillos: true, grupos: !estrecho, servicios: !estrecho, peligros: !estrecho };
+}
+
+/** «ninguno», «1 peligro», «463 servicios»: la cantidad que lleva el encabezado de una sección. */
+export const textoDeConteo = (n: number, singular: string, plural: string, cero = 'ninguno'): string => (n === 0 ? cero : `${n} ${n === 1 ? singular : plural}`);
+
+/** Los radios de los anillos como se dicen en voz alta («1 km y 1,5 km») y, si hay, cuántos están ocultos en el mapa. */
+export function resumenDeAnillos(radios: readonly number[], ocultos: readonly number[]): string {
+  const textos = radios.map(textoDeRadio);
+  const lista = textos.length > 1 ? `${textos.slice(0, -1).join(', ')} y ${textos[textos.length - 1]}` : (textos[0] ?? '');
+  const n = radios.filter((r) => ocultos.includes(r)).length;
+  return n > 0 ? `${lista}, ${n} ${n === 1 ? 'oculto' : 'ocultos'}` : lista;
+}

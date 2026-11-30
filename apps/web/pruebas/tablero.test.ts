@@ -19,7 +19,11 @@ import {
   filasDeGrupos,
   filasDePeligros,
   filasDePesos,
+  MEDIA_ESTRECHA,
   esIdDePeligro,
+  resumenDeAnillos,
+  seccionesAbiertasPorOmision,
+  textoDeConteo,
   peligrosParaMapa,
   filtrarServicios,
   mismosRadios,
@@ -410,5 +414,27 @@ describe('comparar avisos', () => {
     expect(t.columnas.map((c) => c.estado)).toEqual(['cargando', 'error', 'listo']);
     expect(t.filas[0].celdas).toEqual([null, null, expect.objectContaining({ nivel: expect.any(String) })]);
     expect(t.columnas[1].error).toMatch(/ubicación/);
+  });
+});
+
+describe('secciones plegables del tablero', () => {
+  it('en pantalla estrecha solo los anillos quedan abiertos; en ancha, todo', () => {
+    expect(seccionesAbiertasPorOmision(true)).toEqual({ anillos: true, grupos: false, servicios: false, peligros: false });
+    expect(seccionesAbiertasPorOmision(false)).toEqual({ anillos: true, grupos: true, servicios: true, peligros: true });
+  });
+  it('la consulta de pantalla estrecha es la que corta por debajo del ancho del panel lateral (900 px)', () => {
+    expect(MEDIA_ESTRECHA).toBe('(max-width: 899px)');
+  });
+  it('los conteos del encabezado dicen la cantidad con su singular y su plural', () => {
+    expect(textoDeConteo(0, 'servicio', 'servicios')).toBe('ninguno');
+    expect(textoDeConteo(1, 'peligro', 'peligros')).toBe('1 peligro');
+    expect(textoDeConteo(463, 'servicio', 'servicios')).toBe('463 servicios');
+    expect(textoDeConteo(0, 'peligro', 'peligros', 'ninguno')).toBe('ninguno');
+  });
+  it('el resumen de los anillos dice sus radios y cuántos se ven en el mapa', () => {
+    expect(resumenDeAnillos([1000, 1500], [])).toBe('1 km y 1,5 km');
+    expect(resumenDeAnillos([1000, 1500], [1500])).toBe('1 km y 1,5 km, 1 oculto');
+    expect(resumenDeAnillos([500, 1000, 2000], [500, 1000])).toBe('500 m, 1 km y 2 km, 2 ocultos');
+    expect(resumenDeAnillos([2000], [])).toBe('2 km');
   });
 });
