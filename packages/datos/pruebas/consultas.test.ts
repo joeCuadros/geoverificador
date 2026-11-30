@@ -7,7 +7,7 @@ import { abrirBase, type Base } from '../src/cliente.ts';
 import { capaRecortada, tolerancia, validarCaja } from '../src/capas.ts';
 import { cargarArchivo, listarArchivos } from '../src/cargar.ts';
 import { definicionDe } from '../src/catalogo.ts';
-import { concesionesDe, distritoDe, fuente, fuentes, lugarMasCercano, lugaresCerca, manzanaDe, peligrosDe, zonaDe } from '../src/consultas.ts';
+import { centrosDeDistritos, concesionesDe, distritoDe, fuente, fuentes, lugarMasCercano, lugaresCerca, manzanaDe, peligrosDe, zonaDe } from '../src/consultas.ts';
 import { leerMigraciones, migrar } from '../src/migrar.ts';
 import { verificarBase } from '../src/verificar.ts';
 import { DATOS, baseDePrueba, leerDato } from './apoyo.ts';
@@ -103,6 +103,19 @@ describe('consultas espaciales base', () => {
     expect(zona?.fuenteId).toBe('pdm_2016_2025');
     const m = await manzanaDe(base, { lat: -16.4012, lon: -71.5355 });
     if (m) expect(m.ubigeo).toMatch(/^0401\d\d$/);
+  });
+  it('el punto representativo de cada distrito cae dentro de él y se busca por nombre sin tildes ni mayúsculas', async () => {
+    const centros = await centrosDeDistritos(base);
+    expect(centros.size).toBeGreaterThanOrEqual(25);
+    for (const c of centros.values()) {
+      expect(Number.isFinite(c.lat) && Number.isFinite(c.lon)).toBe(true);
+      expect((await distritoDe(base, { lat: c.lat, lon: c.lon }))?.nombre, c.nombre).toBe(c.nombre);
+    }
+    const yanahuara = centros.get('yanahuara');
+    expect(yanahuara?.nombre).toBe('YANAHUARA');
+    // Las claves están normalizadas: quien busca un distrito normaliza su nombre con la misma función.
+    expect(centros.get('jose luis bustamante y rivero')?.ubigeo).toMatch(/^0401\d\d$/);
+    expect(centros.has('YANAHUARA')).toBe(false);
   });
   it('un punto en el mar no tiene distrito, zona ni manzana', async () => {
     const mar = { lat: -17.2, lon: -72.5 };

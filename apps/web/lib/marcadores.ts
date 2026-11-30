@@ -12,6 +12,8 @@ export interface AvisoApi {
   precio?: number | null;
   moneda?: string | null;
   distrito?: string | null;
+  /** El punto representativo de su distrito, solo para un aviso sin coordenadas cuyo distrito se conoce: sirve para mostrar un entorno aproximado (y siempre se dice así). */
+  ubicacionAproximada?: { distrito: string; lat: number; lon: number } | null;
 }
 
 export interface Marcador {

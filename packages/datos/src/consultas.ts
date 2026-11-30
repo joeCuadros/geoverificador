@@ -5,6 +5,7 @@
  * núcleo de dominio (haversine con R = 6 371 008,8 m), igual que en la ficha: así la base y la aplicación dan el mismo número.
  */
 import Calculos from '@geoverificador/dominio/nucleo/calculos';
+import { normalizar } from '@geoverificador/dominio/texto';
 import type { Base, Fila } from './cliente.ts';
 
 export interface Punto {
@@ -90,6 +91,31 @@ export async function distritoDe(base: Base, p: Punto): Promise<{ ubigeo: string
   const filas = await base.consulta(`SELECT ubigeo, nombre, props, ST_AsGeoJSON(geom, 15)::jsonb AS geometry FROM distrito WHERE geom && ${PT} ORDER BY orden`, [p.lon, p.lat]);
   const f = filas.find((x) => dentroDe(p, x.geometry));
   return f ? { ubigeo: f.ubigeo, nombre: f.nombre, props: f.props } : null;
+}
+
+export interface CentroDeDistrito {
+  ubigeo: string;
+  /** El nombre tal como lo guarda la base («JOSE LUIS BUSTAMANTE Y RIVERO»). */
+  nombre: string;
+  lat: number;
+  lon: number;
+}
+
+/**
+ * Un punto representativo de cada distrito, por su nombre normalizado (sin tildes, en minúsculas: «jose luis bustamante y rivero»). Es el punto de la superficie del
+ * distrito (siempre cae dentro de él, a diferencia del centroide de un distrito alargado o con huecos), no un lugar con significado: sirve para mostrar un entorno
+ * aproximado de un aviso que no trae coordenadas y siempre debe decirse así. Quien lo use debe normalizar el nombre que busca con `normalizar` de `dominio/texto`.
+ */
+export async function centrosDeDistritos(base: Base): Promise<Map<string, CentroDeDistrito>> {
+  const filas = await base.consulta(
+    `SELECT ubigeo, nombre, ST_Y(ST_PointOnSurface(ST_MakeValid(geom))) AS lat, ST_X(ST_PointOnSurface(ST_MakeValid(geom))) AS lon FROM distrito ORDER BY orden`,
+  );
+  const centros = new Map<string, CentroDeDistrito>();
+  for (const f of filas) {
+    const clave = normalizar(String(f.nombre));
+    if (!centros.has(clave) && Number.isFinite(Number(f.lat)) && Number.isFinite(Number(f.lon))) centros.set(clave, { ubigeo: String(f.ubigeo), nombre: String(f.nombre), lat: Number(f.lat), lon: Number(f.lon) });
+  }
+  return centros;
 }
 
 /**

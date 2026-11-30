@@ -1,6 +1,7 @@
 import { ESTADO_INICIAL, responder } from '@geoverificador/agente/agente';
 import { proveedorDesdeEntorno } from '@geoverificador/agente/gemini';
 import { laBase, publicar } from '../../../lib/base.ts';
+import { conUbicacionAproximada } from '../../../lib/distritos.ts';
 import { clienteDe, crearLimitador } from '../../../lib/limite.ts';
 import { mapaDeRespuesta } from '../../../lib/mapa-respuesta.ts';
 import { losPesos } from '../../../lib/pesos.ts';
@@ -28,6 +29,9 @@ function leerPunto(v: unknown): { lat: number; lon: number; etiqueta: string | n
  * (lo que se entendió, con cómo quitar o cambiar cada dato), `correcciones`, `sugerencias` (respuestas rápidas), `resultados` (tarjetas), `ficha`, `comparacion`,
  * `cobertura` y `modo` («reglas» o «modelo»: el modelo de lenguaje solo se usa si el servidor tiene GEMINI_API_KEY).
  *
+ * Cada aviso de `avisos` lleva `ubicacionAproximada`: para uno sin coordenadas cuyo distrito se conoce, `{ distrito, lat, lon }` con el punto representativo del distrito
+ * (sirve para ver un entorno aproximado y la interfaz siempre lo dice así); para los demás, null. Nunca reemplaza las coordenadas del aviso.
+ *
  * Anillos de servicio (ADR 0009): la persona los cambia hablando («muéstrame a 2 km», «anillos de 1 y 2 km», «vuelve a lo normal») o con un ajuste
  * (`poner_anillos`, `anillos_omision`). Quedan en `estado.anillos` (ausente: los de por omisión) y `mapa.anillos` trae los que hay que dibujar; si el turno midió
  * un punto, `mapa.entorno` trae los servicios cercanos. Con un `punto` en la petición, cambiar los anillos vuelve a medirlo.
@@ -46,7 +50,7 @@ export async function POST(req: Request) {
       titular: r.titular,
       tipo: r.tipo,
       estado: r.estado,
-      avisos: r.avisos.map((a) => ({ id: a.id, titulo: a.titulo, url: a.url, lat: a.lat, lon: a.lon, cumplidos: a.cumplidos, pedidos: a.pedidos, precio: a.precio, moneda: a.moneda, distrito: a.distrito })),
+      avisos: await conUbicacionAproximada(r.avisos.map((a) => ({ id: a.id, titulo: a.titulo, url: a.url, lat: a.lat, lon: a.lon, cumplidos: a.cumplidos, pedidos: a.pedidos, precio: a.precio, moneda: a.moneda, distrito: a.distrito }))),
       mapa: mapaDeRespuesta(r.herramientas, r.consulta, r.estado.anillos),
       modo: r.modo,
       entendido: r.entendido,

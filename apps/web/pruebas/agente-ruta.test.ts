@@ -54,6 +54,17 @@ describe('POST /api/agente: datos para dibujar la conversación', () => {
     expect(j.estado.ultimosAvisos).toHaveLength(2);
   });
 
+  it('un aviso sin coordenadas trae el punto representativo de su distrito (aproximado), y uno con coordenadas no lo trae', async () => {
+    const j = await (await agente({ mensaje: 'quiero un departamento en Yanahuara' })).json();
+    const conPunto = j.avisos.find((a: any) => a.lat !== null);
+    const sinPunto = j.avisos.find((a: any) => a.lat === null);
+    expect(conPunto.ubicacionAproximada).toBeNull();
+    expect(sinPunto.ubicacionAproximada).toMatchObject({ distrito: 'YANAHUARA' });
+    expect(Number.isFinite(sinPunto.ubicacionAproximada.lat) && Number.isFinite(sinPunto.ubicacionAproximada.lon)).toBe(true);
+    // El punto del distrito no se hace pasar por el del aviso: las coordenadas del aviso siguen siendo nulas.
+    expect([sinPunto.lat, sinPunto.lon]).toEqual([null, null]);
+  });
+
   it('los filtros de la interfaz: venta o alquiler y el tipo (incluido el cuarto) llegan como ajustes y repiten la búsqueda', async () => {
     const base = await laBase();
     await ingerirCorrida(
