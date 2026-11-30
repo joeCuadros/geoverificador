@@ -110,4 +110,13 @@ describe('respaldo de avisos', () => {
     expect(() => leerRespaldo(['{"formato":"geoverificador-avisos","version":1}', '{"t":"usuario","r":{}}'])).toThrow(/desconocida/);
     expect(() => leerRespaldo(['no json'])).toThrow(/no es JSON/);
   });
+
+  it('completa la operación «venta» en avisos de un respaldo anterior a la migración 0005', () => {
+    const filas = leerRespaldo([
+      '{"formato":"geoverificador-avisos","version":1}',
+      '{"t":"aviso","r":{"id":1}}',
+      '{"t":"aviso","r":{"id":2,"operacion":"alquiler"}}',
+    ]);
+    expect(filas.aviso.map((a) => a.operacion)).toEqual(['venta', 'alquiler']);
+  });
 });

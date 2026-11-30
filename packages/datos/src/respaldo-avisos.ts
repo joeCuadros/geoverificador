@@ -55,6 +55,8 @@ export function leerRespaldo(lineas: Iterable<string>): Record<Tabla, Record<str
       continue;
     }
     if (!(TABLAS as readonly string[]).includes(x?.t) || typeof x.r !== 'object' || x.r === null) throw new Error(`Línea ${n}: fila desconocida.`);
+    // Respaldos anteriores a la migración 0005 no traen la operación: entonces solo se recolectaban ventas.
+    if (x.t === 'aviso' && x.r.operacion == null) x.r.operacion = 'venta';
     filas[x.t as Tabla].push(x.r);
   }
   if (n === 0) throw new Error('El archivo está vacío.');
