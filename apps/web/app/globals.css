@@ -78,7 +78,9 @@ h1, h2, h3, h4 { font-family: var(--titulo); line-height: 1.2; letter-spacing: -
 a { color: var(--tinta); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-.solo-lectores { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.solo-lectores { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* Un aviso para lectores de pantalla repite lo que ya se ve: que no se copie junto con el texto de la página al seleccionarla. */
+.solo-lectores[role='status'], .solo-lectores[aria-live] { user-select: none; }
 .saltar { position: absolute; left: 8px; top: -60px; z-index: 2000; background: var(--tinta); color: var(--on-tinta); padding: 10px 14px; border-radius: var(--radius-sm); }
 .saltar:focus { top: 8px; }
 /* Destinos de los enlaces de salto: reciben el foco por programa (tabindex -1); el contorno queda por dentro para que no lo recorte el borde de la pantalla. */
@@ -94,15 +96,17 @@ button:disabled { opacity: .6; cursor: progress; }
 input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); min-width: 0; }
 
 /* Estructura. Teléfono: barra, mapa, ficha (si hay un punto elegido) y asistente, uno debajo del otro. */
-.app { display: grid; grid-template-rows: auto; grid-template-areas: 'banda' 'mapa' 'ficha' 'panel'; min-height: 100dvh; }
+/* `.app` es el bloque contenedor de lo que se posiciona de forma absoluta (los textos solo para lectores, por ejemplo): sin él esas cajas se colocaban respecto de la ventana y,
+   dentro de un panel que se desplaza, alargaban la página hasta el final de la conversación. */
+.app { position: relative; display: grid; grid-template-rows: auto; grid-template-areas: 'banda' 'mapa' 'ficha' 'panel'; min-height: 100dvh; }
 .banda { grid-area: banda; position: relative; z-index: 900; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 16px; background: var(--surface); color: var(--ink); border-bottom: 1px solid var(--line); }
 .banda-marca { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--tinta); color: var(--on-tinta); }
 .banda-nombre { display: flex; flex-direction: column; line-height: 1.1; }
 .banda h1 { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -.02em; }
 .banda p { margin: 0; color: var(--muted); font-size: .8rem; }
 .zona-mapa { grid-area: mapa; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); background: var(--surface); }
-.panel { grid-area: panel; background: var(--surface); min-width: 0; display: flex; flex-direction: column; }
-.cuerpo-panel { padding: 16px 16px 24px; min-height: 0; flex: 1; scroll-padding-top: 1rem; scroll-padding-bottom: 7rem; }
+.panel { grid-area: panel; position: relative; background: var(--surface); min-width: 0; display: flex; flex-direction: column; }
+.cuerpo-panel { position: relative; padding: 16px 16px 24px; min-height: 0; flex: 1; scroll-padding-top: 1rem; scroll-padding-bottom: 7rem; }
 
 /* La ficha del punto: su propia columna, con el botón de cerrar arriba a la derecha (encima de su cabecera). */
 .panel-ficha { grid-area: ficha; position: relative; min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -117,11 +121,14 @@ input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--input-borde
 .pestana[aria-selected='true'] { color: var(--tinta); border-bottom-color: var(--tinta); background: var(--surface); }
 
 @media (min-width: 900px) {
-  /* Escritorio: el asistente a la izquierda, la ficha a su lado cuando hay un punto, y el mapa con el resto del ancho. Cada columna se desplaza por dentro. */
-  .app { height: 100dvh; grid-template-columns: minmax(340px, 400px) 1fr; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'banda banda' 'panel mapa'; }
+  /* Escritorio: la aplicación mide lo que mide la ventana (la página no se desplaza): la barra queda fija arriba y, debajo, el asistente, la ficha del punto (cuando hay uno)
+     y el mapa llenan el resto del alto. Cada columna se desplaza por dentro. */
+  html, body { height: 100%; overflow: hidden; }
+  .app { height: 100dvh; overflow: hidden; grid-template-columns: minmax(340px, 400px) 1fr; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'banda banda' 'panel mapa'; }
   .app-con-ficha { grid-template-columns: minmax(320px, 380px) minmax(340px, 420px) minmax(320px, 1fr); grid-template-areas: 'banda banda banda' 'panel ficha mapa'; }
   .panel { border-right: 1px solid var(--line); overflow: hidden; }
-  .cuerpo-panel { overflow-y: auto; }
+  /* El asistente: la conversación se desplaza y el campo de escribir queda fijo al pie del panel (no dentro de lo que se desplaza). */
+  .cuerpo-panel { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
   .panel-ficha { border-bottom: 0; border-right: 1px solid var(--line); overflow: hidden; }
   .cuerpo-ficha { overflow-y: auto; }
   .zona-mapa { border-bottom: 0; min-height: 0; }
@@ -189,7 +196,8 @@ button[aria-disabled='true'] { opacity: .6; cursor: progress; }
 /* Impresión: solo la ficha */
 @media print {
   .banda, .zona-mapa, .panel, .pestanas, .saltar, .ficha-cerrar, .ficha-acciones, .chat { display: none !important; }
-  .app { display: block; height: auto; }
+  html, body { height: auto; overflow: visible; }
+  .app { display: block; height: auto; overflow: visible; }
   .panel-ficha, .cuerpo-ficha { overflow: visible; border: 0; background: #fff; }
   body { background: #fff; color: #000; }
 }

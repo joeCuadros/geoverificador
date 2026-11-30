@@ -24,6 +24,8 @@
   gap: var(--sp-3);
   min-height: 100%;
 }
+/* Lo que se desplaza del asistente: el saludo, el registro de la conversación y el final al que se baja. En un teléfono no tiene desplazamiento propio (la página entera se desplaza). */
+.chat-desplazable { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1 1 auto; min-width: 0; }
 @media (prefers-color-scheme: dark) {
   .chat { --sombra: 0 1px 2px rgba(0, 0, 0, .5), 0 8px 16px -10px rgba(0, 0, 0, .7); }
 }
@@ -236,6 +238,15 @@
 /* En pantallas muy bajas (un teléfono acostado) el campo pegado abajo se comería la conversación: va en el flujo, después del último mensaje. */
 @media (max-height: 480px) {
   .chat .compositor { position: static; box-shadow: none; }
+}
+
+/* Escritorio: el panel del asistente mide lo que la ventana y solo se desplaza la conversación; el campo de escribir y la nota del pie quedan fijos abajo, fuera de lo que se
+   desplaza, así nada de la conversación asoma por debajo de ellos. */
+@media (min-width: 900px) {
+  .chat { flex: 1 1 auto; min-height: 0; gap: 0; }
+  .chat-desplazable { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 20px; scroll-padding-top: 1rem; }
+  .chat .compositor { position: static; flex: none; margin: 0; box-shadow: none; }
+  .chat .nota-pie { flex: none; margin: 0; padding: 0 16px 10px; background: var(--surface); }
 }
 
 @media (max-width: 480px) {

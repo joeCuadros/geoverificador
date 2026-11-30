@@ -272,67 +272,70 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha,
 
   return (
     <div className="chat" ref={raiz}>
-      <h2 className="solo-lectores">Asistente</h2>
-      <p className="solo-lectores" role="status" aria-atomic="true">
-        {anuncio}
-      </p>
-      <div className="chat-log" role="log" aria-label="Conversación con el asistente" aria-live="off" aria-busy={cargando}>
-        {turnos.map((t) => {
-          const vivo = t.id === ultimoAgente?.id;
-          const conPartes = Boolean(t.r?.resultados || t.r?.ficha || t.r?.comparacion);
-          return (
-            <div
-              key={t.id}
-              data-turno={t.id}
-              tabIndex={t.quien === 'agente' ? -1 : undefined}
-              role={t.quien === 'agente' ? 'group' : undefined}
-              aria-label={t.quien === 'agente' ? (t.error ? 'Error del asistente' : 'Respuesta del asistente') : undefined}
-              className={`burbuja ${t.quien === 'yo' ? 'burbuja-yo' : 'burbuja-agente'}${t.error ? ' burbuja-error' : ''}${conPartes ? ' burbuja-ancha' : ''}`}
-              data-quien={t.quien}
-            >
-              <p className="burbuja-texto">
-                {t.error && <IconoAlerta />}
-                <span className="solo-lectores">{t.quien === 'yo' ? 'Tú: ' : 'Asistente: '}</span>
-                <Narracion texto={t.texto} ordenar={Boolean(t.r && (t.r.tipo === 'resultado' || t.r.tipo === 'vacio'))} />
-              </p>
-              {t.error && t.reintentar && vivo && (
-                <div className="burbuja-acciones">
-                  <button type="button" className="boton-secundario" disabled={cargando} onClick={() => void enviar(t.reintentar!, { reintentoDe: t.id })}>
-                    Reintentar
-                  </button>
-                </div>
-              )}
-              {t.id === 0 && agente && (
-                <p className="burbuja-cobertura">
-                  <IconoInfo />
-                  <span>{agente.resumen}</span>
+      <div className="chat-desplazable">
+        <h2 className="solo-lectores">Asistente</h2>
+        <p className="solo-lectores" role="status" aria-atomic="true">
+          {anuncio}
+        </p>
+        <div className="chat-log" role="log" aria-label="Conversación con el asistente" aria-live="off" aria-busy={cargando}>
+          {turnos.map((t) => {
+            const vivo = t.id === ultimoAgente?.id;
+            const conPartes = Boolean(t.r?.resultados || t.r?.ficha || t.r?.comparacion);
+            return (
+              <div
+                key={t.id}
+                data-turno={t.id}
+                tabIndex={t.quien === 'agente' ? -1 : undefined}
+                role={t.quien === 'agente' ? 'group' : undefined}
+                aria-label={t.quien === 'agente' ? (t.error ? 'Error del asistente' : 'Respuesta del asistente') : undefined}
+                className={`burbuja ${t.quien === 'yo' ? 'burbuja-yo' : 'burbuja-agente'}${t.error ? ' burbuja-error' : ''}${conPartes ? ' burbuja-ancha' : ''}`}
+                data-quien={t.quien}
+              >
+                <p className="burbuja-texto">
+                  {t.error && <IconoAlerta />}
+                  <span className="solo-lectores">{t.quien === 'yo' ? 'Tú: ' : 'Asistente: '}</span>
+                  <Narracion texto={t.texto} ordenar={Boolean(t.r && (t.r.tipo === 'resultado' || t.r.tipo === 'vacio'))} />
                 </p>
-              )}
-              {t.id === 0 && agente?.modelo && (
-                <p className="aviso-modelo" data-testid="aviso-modelo">
-                  <IconoInfo />
-                  <span>
-                    <strong>Privacidad:</strong> un modelo de Google (Gemini) redacta la frase con que abre las respuestas con avisos. Si envías un mensaje, Google recibe tu mensaje, lo que se entendió de tu búsqueda y un resumen de los resultados, sin coordenadas.
-                  </span>
-                </p>
-              )}
-              {t.r?.comparacion && <Comparacion c={t.r.comparacion} />}
-              {t.r?.ficha && <FichaDelPunto f={t.r.ficha} vivo={vivo} />}
-              {t.r?.resultados && <Resultados r={t.r.resultados} ubicados={t.ubicados ?? []} activo={activo} vivo={vivo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} comparados={comparados} onComparar={onComparar} />}
-              {t.r?.modo === 'modelo' && <p className="burbuja-modelo">La frase de apertura la redactó un modelo de lenguaje y se comprobó contra los datos; los avisos, cifras y fuentes salen de las herramientas.</p>}
-              {vivo && t.r && <Entendido chips={t.r.entendido ?? []} deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
-              {vivo && t.r && <Sugerencias lista={t.r.sugerencias ?? []} titulo="Respuestas rápidas" deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
-              {t.id === 0 && inicio && <Portada />}
-              {t.id === 0 && inicio && <Sugerencias lista={agente?.ejemplos ?? EJEMPLOS_BASE} titulo="Ejemplos para empezar" deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
-            </div>
-          );
-        })}
-        {textoViaje && (
-          <p className="viaje-estado" data-testid="viaje-estado">
-            {textoViaje}
-          </p>
-        )}
-        {cargando && <Pensando />}
+                {t.error && t.reintentar && vivo && (
+                  <div className="burbuja-acciones">
+                    <button type="button" className="boton-secundario" disabled={cargando} onClick={() => void enviar(t.reintentar!, { reintentoDe: t.id })}>
+                      Reintentar
+                    </button>
+                  </div>
+                )}
+                {t.id === 0 && agente && (
+                  <p className="burbuja-cobertura">
+                    <IconoInfo />
+                    <span>{agente.resumen}</span>
+                  </p>
+                )}
+                {t.id === 0 && agente?.modelo && (
+                  <p className="aviso-modelo" data-testid="aviso-modelo">
+                    <IconoInfo />
+                    <span>
+                      <strong>Privacidad:</strong> un modelo de Google (Gemini) redacta la frase con que abre las respuestas con avisos. Si envías un mensaje, Google recibe tu mensaje, lo que se entendió de tu búsqueda y un resumen de los resultados, sin coordenadas.
+                    </span>
+                  </p>
+                )}
+                {t.r?.comparacion && <Comparacion c={t.r.comparacion} />}
+                {t.r?.ficha && <FichaDelPunto f={t.r.ficha} vivo={vivo} />}
+                {t.r?.resultados && <Resultados r={t.r.resultados} ubicados={t.ubicados ?? []} activo={activo} vivo={vivo} onEnfocar={onEnfocar} onVerFicha={onVerFicha} comparados={comparados} onComparar={onComparar} />}
+                {t.r?.modo === 'modelo' && <p className="burbuja-modelo">La frase de apertura la redactó un modelo de lenguaje y se comprobó contra los datos; los avisos, cifras y fuentes salen de las herramientas.</p>}
+                {vivo && t.r && <Entendido chips={t.r.entendido ?? []} deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
+                {vivo && t.r && <Sugerencias lista={t.r.sugerencias ?? []} titulo="Respuestas rápidas" deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
+                {t.id === 0 && inicio && <Portada />}
+                {t.id === 0 && inicio && <Sugerencias lista={agente?.ejemplos ?? EJEMPLOS_BASE} titulo="Ejemplos para empezar" deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />}
+              </div>
+            );
+          })}
+          {textoViaje && (
+            <p className="viaje-estado" data-testid="viaje-estado">
+              {textoViaje}
+            </p>
+          )}
+          {cargando && <Pensando />}
+        </div>
+        <div ref={fin} className="chat-fin" />
       </div>
       <div className="compositor" ref={compositor}>
         <FiltrosAvisos operacion={filtros.operacion} tipo={filtros.tipo} deshabilitado={cargando} onEnviar={(e) => void enviar(e)} />
@@ -376,7 +379,6 @@ export function Chat({ onResultado, activo, viaje, punto, onEnfocar, onVerFicha,
         </form>
       </div>
       <p className="nota-pie">Los números salen de datos oficiales y de avisos públicos, con su fuente y fecha. Revisa siempre el aviso original.</p>
-      <div ref={fin} className="chat-fin" />
     </div>
   );
 }
