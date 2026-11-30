@@ -41,3 +41,36 @@ describe('la llamada al modelo', () => {
     await expect(p.redactar(entrada)).rejects.toThrow(/tardó demasiado/);
   });
 });
+
+describe('el indicador de los anillos (ADR 0009)', () => {
+  const anillos = {
+    punto: { lat: -16.4, lon: -71.5 },
+    radios: [1000, 1500],
+    metricas: { radios: [1000, 1500], anillos: [{ radioM: 1000, total: 4, porGrupo: { salud: { n: 3, pct: 75 }, comida: { n: 1, pct: 25 }, educacion: { n: 0, pct: 0 } } }, { radioM: 1500, total: 6, porGrupo: { salud: { n: 4, pct: 66.7 }, comida: { n: 2, pct: 33.3 } } }] },
+    semaforo: { global: { nivel: 'ambar', pct: 54.2 }, pesos: { nota: 'Convención del proyecto, no una norma.' } },
+    servicios: [{ id: 'lugar:1', nombre: 'Clínica X', lat: -16.4, lon: -71.5 }],
+  };
+  const pedir = async (salidas: unknown[]) => {
+    let cuerpo: any = null;
+    const p = crearProveedorGemini({ clave: 'k', fetch: async (_u, init) => ((cuerpo = JSON.parse(init.body)), respuesta({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })) });
+    await p.redactar({ ...entrada, salidas });
+    return { instrucciones: cuerpo.systemInstruction.parts[0].text as string, contenido: JSON.parse(cuerpo.contents[0].parts[0].text) };
+  };
+
+  it('el modelo recibe el resumen de los anillos (conteos por grupo, nivel y porcentaje), sin coordenadas ni nombres de servicios', async () => {
+    const { contenido } = await pedir([anillos]);
+    const hechos = JSON.parse(contenido.FACTS);
+    expect(hechos).toEqual([{ radios: [1000, 1500], anillos: [{ radioM: 1000, total: 4, porGrupo: { Salud: 3, 'Comida fuera de casa': 1 } }, { radioM: 1500, total: 6, porGrupo: { Salud: 4, 'Comida fuera de casa': 2 } }], semaforo: { nivel: 'ambar', pct: 54.2, nota: 'Convención del proyecto, no una norma.' } }]);
+    expect(contenido.FACTS).not.toMatch(/-16\.4|Cl[ií]nica/);
+  });
+
+  it('la regla de «nunca dar un puntaje» permite citar el indicador solo como lo devolvió la herramienta, con su salvedad', async () => {
+    const { instrucciones } = await pedir([anillos]);
+    expect(instrucciones).not.toMatch(/never give a score/);
+    expect(instrucciones).toMatch(/never invent or compute a score/);
+    expect(instrucciones).toMatch(/traffic-light/);
+    expect(instrucciones).toMatch(/convention/i);
+    expect(instrucciones).toMatch(/not a recommendation/);
+    expect(instrucciones).toMatch(/never rank listings/);
+  });
+});

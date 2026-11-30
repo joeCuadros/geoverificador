@@ -7,21 +7,24 @@
 export function cifrasPermitidas(salidas: unknown[]): { cifras: Set<string>; enlaces: Set<string> } {
   const cifras = new Set<string>();
   const enlaces = new Set<string>();
-  const agregar = (n: number) => {
+  const agregar = (n: number, esRadio = false) => {
     cifras.add(String(n));
     for (const d of [0, 1, 2]) cifras.add(n.toFixed(d).replace(/\.?0+$/, ''));
     if (Number.isFinite(n) && Math.abs(n) >= 1000) cifras.add(String(Math.round(n)));
+    // Un radio de anillo en metros (1500) se dice también en kilómetros («1,5 km»); solo para los radios, no para cualquier cifra (450000 no es «450»).
+    if (esRadio && Number.isFinite(n) && n >= 100) agregar(n / 1000);
   };
-  const visitar = (v: unknown): void => {
-    if (typeof v === 'number') agregar(v);
+  const CLAVES_DE_RADIO = new Set(['radios', 'radioM', 'desdeM']);
+  const visitar = (v: unknown, clave = ''): void => {
+    if (typeof v === 'number') agregar(v, CLAVES_DE_RADIO.has(clave));
     else if (typeof v === 'string') {
       for (const m of v.match(/https?:\/\/[^\s)»"]+/g) ?? []) enlaces.add(m);
       for (const m of normalizarCifras(v)) cifras.add(m);
       if (/^https?:\/\//.test(v)) enlaces.add(v);
-    } else if (Array.isArray(v)) v.forEach(visitar);
-    else if (v && typeof v === 'object') Object.values(v).forEach(visitar);
+    } else if (Array.isArray(v)) v.forEach((x) => visitar(x, clave));
+    else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => visitar(x, k));
   };
-  salidas.forEach(visitar);
+  salidas.forEach((s) => visitar(s));
   return { cifras, enlaces };
 }
 

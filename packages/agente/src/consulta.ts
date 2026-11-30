@@ -5,6 +5,7 @@
  * es la línea base de la evaluación (tarea 6.6) y valida lo que proponga un modelo. `loQueFalta` decide la única pregunta de aclaración (6.3).
  */
 import type { Operacion } from '@geoverificador/dominio/avisos';
+import { normalizarAnillos } from '@geoverificador/dominio/anillos';
 import { normalizar } from '@geoverificador/dominio/texto';
 import type { CriterioPedido, IdCriterio } from './criterios.ts';
 import { distancia } from './difuso.ts';
@@ -131,6 +132,69 @@ export function leerDistancia(t: string): number | null {
   }
   m = /\b(\d+|cinco|diez|quince|veinte|treinta) ?(min|minutos?) (a pie|caminando|andando)\b/.exec(t);
   return m ? Math.round((numero(m[1]) ?? 0) * METROS_POR_MINUTO_A_PIE) : null;
+}
+
+// ------------------------------------------------------------------ Anillos de servicio (ADR 0009)
+
+const NUM_ANILLO = '(?:\\d+(?:p\\d+)?|un|una|dos|tres|cuatro|cinco|diez)';
+const UNIDAD_ANILLO = '(?:km|kilometros?|metros?|m)';
+/** Un número con su unidad (opcional: «1 y 2 km» comparten la unidad), sin tomar «200 m2» ni «80 metros cuadrados». */
+const ITEM_ANILLO = `${NUM_ANILLO}(?: ?${UNIDAD_ANILLO}\\b(?! ?(?:2|cuadrados)))?`;
+/** «1 km», «1 y 2 km», «500 m, 1 km y 2 km», «1 km y a 2 km»: el primero puede ser una palabra; los demás, solo cifras o palabras con unidad. */
+const CADENA_ANILLO = new RegExp(`\\b${ITEM_ANILLO}(?:(?: (?:y|e|con|luego))?(?: a)? ${ITEM_ANILLO})*`, 'g');
+const PARTES_ANILLO = new RegExp(`(${NUM_ANILLO})(?: ?(${UNIDAD_ANILLO})\\b(?! ?(?:2|cuadrados)))?`, 'g');
+
+/** Distancias en metros de un texto ya normalizado con normalizarFrase, en el orden en que se dicen. Un número sin unidad toma la del siguiente de su serie («1 y 2 km»); si no hay, se descarta. */
+function leerDistancias(t: string): number[] {
+  const metros: number[] = [];
+  for (const cadena of t.match(CADENA_ANILLO) ?? []) {
+    const partes = [...cadena.matchAll(PARTES_ANILLO)].map((p) => ({ n: numero(p[1]) ?? 0, unidad: p[2] ?? null }));
+    let unidad: string | null = null;
+    for (let i = partes.length - 1; i >= 0; i--) {
+      unidad = partes[i].unidad ?? unidad;
+      if (!unidad || partes[i].n <= 0) continue;
+      metros.unshift(Math.round(/^k/.test(unidad) ? partes[i].n * 1000 : partes[i].n));
+    }
+  }
+  return metros;
+}
+
+const ANILLO_FUERTE = /\b(anillos?|circulos?|aros?)\b/;
+const RADIO = /\bradios?\b/;
+const ANILLO_PIDE = /^(?:(?:y|ahora|mejor|por favor|entonces) )*(?:muestrame|mostrame|muestra|ensename|veamos|dame|mira|calcula|calculame|analiza|revisa|cambia|cambialo|pon|ponme|quiero ver|quisiera ver|ver)\b/;
+const ANILLO_SOLO = /^(?:(?:y|ahora|mejor|por favor|entonces) )*(?:solo|solamente|unicamente|nada mas)\b/;
+const ANILLO_OMISION = /\b(por defecto|por omision|de fabrica|estandar|normal(?:es)?|habituales?|originales?|de siempre)\b/;
+const ANILLO_VUELVE = /\b(?:vuelve|volver|vuelva|regresa|regresar|restablece|restablecer|restaura|restaurar|resetea|resetear|deja|dejar|pon|poner)(?: (?:a|en|de))?(?: (?:los|las|el|la|lo))? (?:normal|normales|habitual|habituales|por defecto|por omision|de siempre|estandar|original|originales)\b/;
+
+/** Lo que la persona pidió de los anillos: los radios ya normalizados (o `omision`) y los metros tal como los dijo. */
+export interface PedidoDeAnillos {
+  radios: number[] | 'omision';
+  /** Metros tal como se dijeron, antes de acotarlos: sirve para avisar que se ajustó a los límites. */
+  pedidos: number[];
+}
+
+/**
+ * «muéstrame a 2 km», «solo 500 m», «anillos de 1 y 2 km», «vuelve a lo normal»: el pedido de cambiar los anillos de servicio, o null si el mensaje es otra cosa.
+ * Una distancia suelta dentro de una búsqueda («cerca de un colegio a 800 m») no es un pedido de anillos: hace falta decir «anillos», empezar por «muéstrame…»
+ * o por «solo…», y no pedir a la vez un tipo de inmueble ni algo que medir.
+ */
+export function leerPedidoDeAnillos(crudo: string): PedidoDeAnillos | null {
+  const t = normalizarFrase(crudo);
+  if (!t) return null;
+  const nombraAnillos = ANILLO_FUERTE.test(t) || RADIO.test(t);
+  if ((nombraAnillos && ANILLO_OMISION.test(t)) || ANILLO_VUELVE.test(t)) return { radios: 'omision', pedidos: [] };
+
+  const pedidos = leerDistancias(t);
+  if (pedidos.length === 0) return null;
+  const otraCosa = TIPOS.some(([patron]) => patron.test(t)) || CRITERIOS_TEXTO.some(([patron]) => patron.test(t)) || /\b(mil|millon(?:es)?|soles|dolares|dormitorios?)\b/.test(t);
+  const pide = ANILLO_FUERTE.test(t) || (!otraCosa && (RADIO.test(t) || ANILLO_PIDE.test(t) || (ANILLO_SOLO.test(t) && t.split(' ').length <= 8)));
+  if (!pide) return null;
+  return { radios: normalizarAnillos(pedidos), pedidos };
+}
+
+/** Los anillos que se piden en un mensaje: los radios en metros, `omision` para volver a los de por omisión, o null si no se piden. */
+export function leerAnillos(crudo: string): number[] | 'omision' | null {
+  return leerPedidoDeAnillos(crudo)?.radios ?? null;
 }
 
 const limpiarLugar = (s: string): string =>

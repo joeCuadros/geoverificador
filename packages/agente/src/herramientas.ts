@@ -2,17 +2,21 @@
  * herramientas.ts — Las herramientas del agente (tarea 6.1): funciones tipadas, con esquema de entrada y de salida, que consultan la base y el
  * núcleo de dominio. El modelo de lenguaje no calcula nada: todo número de una respuesta sale de la salida de una de estas funciones.
  *
- *   geocodificar_lugar · buscar_avisos · entorno_de_aviso · tiempo_de_viaje · buscar_zonas · explicar_fuente
+ *   geocodificar_lugar · buscar_avisos · entorno_de_aviso · tiempo_de_viaje · buscar_zonas · explicar_fuente · ficha_de_punto · entorno_por_anillos
  */
 import { z } from 'zod';
 import Asistente from '@geoverificador/dominio/nucleo/asistente';
 import Calculos from '@geoverificador/dominio/nucleo/calculos';
 import CONFIG from '@geoverificador/dominio/nucleo/config';
 import Viaje from '@geoverificador/dominio/nucleo/viaje';
+import { coberturaPorGrupo, metricasPorAnillo, normalizarAnillos, type CoberturaGrupo, type MetricasAnillos } from '@geoverificador/dominio/anillos';
 import { topeEnSoles } from '@geoverificador/dominio/avisos';
+import type { GrupoServicio } from '@geoverificador/dominio/categorias-servicio';
+import { pesosPorOmision, semaforo, type PesosSemaforo, type ResultadoSemaforo } from '@geoverificador/dominio/semaforo';
 import { avisoPorId, buscarAvisos, estadoDeAvisos, tipoCambioVigente, type AvisoHallado, type FiltrosAvisos } from '@geoverificador/datos/avisos';
 import type { Base } from '@geoverificador/datos/cliente';
 import { fuente as leerFuente, fuentes as leerFuentes } from '@geoverificador/datos/consultas';
+import { peligrosEnRadio, serviciosEnRadio } from '@geoverificador/datos/anillos';
 import { fichaDePunto } from '@geoverificador/datos/ficha';
 import { geocodificarLocal, geocodificarNominatim, PRECISION_UTIL_M, type OpcionesNominatim } from '@geoverificador/datos/geocodificar';
 import { CRITERIOS, LIMITES, cumplidos, evaluar, ordenar, sinDato, type CriterioEvaluado, type IdCriterio, type ViajeMedido } from './criterios.ts';
@@ -25,6 +29,8 @@ export interface Contexto {
   publicar: FiltrosAvisos['publicar'];
   /** Geocodificador externo, opcional. Sin él solo se usan los datos locales. */
   nominatim?: OpcionesNominatim | null;
+  /** Pesos del semáforo de los anillos (ADR 0009). Sin ellos, los de convención del proyecto. */
+  pesos?: PesosSemaforo;
 }
 
 const punto = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) });
@@ -178,6 +184,21 @@ const ESQUEMAS = {
         }),
       ),
       peligros: z.array(z.object({ texto: z.string(), distanciaM: z.number().nullable(), fuente: z.string().nullable(), fecha: z.string().nullable() })),
+      limites: z.array(z.string()),
+    }),
+  },
+  entorno_por_anillos: {
+    descripcion:
+      'Cuenta los servicios (salud, educación, transporte, comercio, comida, recreación…) que hay alrededor de un punto en anillos de distancia (por omisión 1 km y 1,5 km; la persona puede pedir otros, de 100 m a 5 km y hasta tres) y calcula el indicador tipo semáforo con sus pesos. Los conteos son cifras de los datos; el semáforo es una convención del proyecto, un indicador y no una recomendación: preséntalo siempre así.',
+    entrada: punto.extend({ radios: z.array(z.number().positive()).max(10).optional().describe('Radios de los anillos en metros. Omitir para usar 1000 y 1500.') }),
+    salida: z.object({
+      punto,
+      radios: z.array(z.number()),
+      metricas: z.custom<MetricasAnillos>(),
+      cobertura: z.custom<Record<GrupoServicio, CoberturaGrupo>>(),
+      semaforo: z.custom<ResultadoSemaforo>(),
+      servicios: z.array(z.object({ id: z.string(), categoria: z.string(), grupo: z.string(), nombre: z.string().nullable(), lat: z.number(), lon: z.number(), distanciaM: z.number(), fuenteId: z.string().optional() })),
+      peligros: z.array(z.object({ clase: z.string(), tipo: z.string().nullable(), nivel: z.string().nullable(), nombre: z.string().nullable(), distanciaM: z.number(), fuenteId: z.string().optional() })),
       limites: z.array(z.string()),
     }),
   },
@@ -505,6 +526,28 @@ const IMPLEMENTACION: { [N in NombreHerramienta]: (entrada: z.infer<(typeof ESQU
       filas,
       peligros,
       limites: ['Ficha informativa con datos públicos: no es una recomendación de compra ni reemplaza los certificados municipales.', 'Las distancias son en línea recta.'],
+    };
+  },
+
+  async entorno_por_anillos(e, ctx) {
+    const p = { lat: e.lat, lon: e.lon };
+    const radios = normalizarAnillos(e.radios);
+    const radioExterior = radios[radios.length - 1];
+    const [servicios, peligros] = await Promise.all([serviciosEnRadio(ctx.base, p, radioExterior), peligrosEnRadio(ctx.base, p, radioExterior)]);
+    const metricas = metricasPorAnillo(servicios, radios);
+    return {
+      punto: p,
+      radios,
+      metricas,
+      cobertura: coberturaPorGrupo(metricas),
+      semaforo: semaforo(metricas, peligros, ctx.pesos ?? pesosPorOmision),
+      servicios,
+      peligros,
+      limites: [
+        'Los servicios salen de datos oficiales y de OpenStreetMap, que pueden tener faltantes: un grupo sin datos cargados sale como ausente, no como un problema del lugar.',
+        'Las distancias son en línea recta, no a pie.',
+        'El semáforo es una convención del proyecto, no una norma: un indicador de cuántos servicios hay cerca y con qué peso se combinaron, no una recomendación.',
+      ],
     };
   },
 

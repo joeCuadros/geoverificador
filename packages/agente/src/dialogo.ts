@@ -9,11 +9,11 @@
  */
 import { z } from 'zod';
 import { normalizar } from '@geoverificador/dominio/texto';
-import { CONSULTA_VACIA, CRITERIOS_TEXTO, TIPOS, distritoSuelto, interpretar, leerDistrito, leerLugarDeTrabajo, leerMoneda, leerMonto, nombreBonito, normalizarFrase, precioMinimo, sinPreferencia, type Consulta, type Faltante, type Operacion } from './consulta.ts';
+import { CONSULTA_VACIA, CRITERIOS_TEXTO, TIPOS, distritoSuelto, interpretar, leerDistrito, leerLugarDeTrabajo, leerMoneda, leerMonto, leerPedidoDeAnillos, nombreBonito, normalizarFrase, precioMinimo, sinPreferencia, type Consulta, type Faltante, type Operacion } from './consulta.ts';
 import { CRITERIOS, type IdCriterio } from './criterios.ts';
 import { corregirPalabras, mejorDe, type Cambio, type Duda, type Entrada } from './difuso.ts';
 
-export type Acto = 'busqueda' | 'respuesta' | 'seguimiento' | 'reinicio' | 'saludo' | 'fuente' | 'zonas' | 'punto' | 'comparar' | 'sin_preferencia' | 'ninguno';
+export type Acto = 'busqueda' | 'respuesta' | 'seguimiento' | 'reinicio' | 'saludo' | 'fuente' | 'zonas' | 'punto' | 'comparar' | 'sin_preferencia' | 'anillos' | 'ninguno';
 
 /** Cuando un lugar quedó dudoso, las opciones que se le ofrecieron a la persona y a qué dato corresponden. */
 export interface Aclaracion {
@@ -38,6 +38,10 @@ export interface Entendimiento {
   sinPreferencia: boolean;
   /** Dato que ahora hace falta y la persona no dio (p. ej. «más barato» sin tope previo). */
   necesita: Faltante | null;
+  /** Solo en el acto `anillos`: los radios que se piden, ya normalizados, o `omision` para volver a los de por omisión (ADR 0009). */
+  anillos?: number[] | 'omision';
+  /** Solo en el acto `anillos`: los metros tal como se dijeron, antes de acotarlos a los límites. */
+  anillosPedidos?: number[];
 }
 
 export interface ContextoEntender {
@@ -205,6 +209,10 @@ export function entender(crudo: string, ctx: ContextoEntender): Entendimiento {
   if (!t) return salida('ninguno', null);
 
   if (REINICIO.test(t)) return salida('reinicio', vacia());
+
+  // Los anillos de servicio no son parte de la búsqueda: «muéstrame a 2 km», «solo 500 m» o «vuelve a lo normal» los cambian sin tocar lo ya entendido ni la pregunta pendiente.
+  const anillos = leerPedidoDeAnillos(crudo);
+  if (anillos) return salida('anillos', null, { anillos: anillos.radios, anillosPedidos: anillos.pedidos });
 
   if (avisos && ctx.pendiente) {
     const r = responderPendiente(ctx, avisos, corregido, t, salida, correcciones);
@@ -414,6 +422,10 @@ export const ESQUEMA_AJUSTE = z.discriminatedUnion('accion', [
   /** Quita tipo, distrito, precio, dormitorios y área, y conserva los criterios de cercanía. */
   z.object({ accion: z.literal('sin_filtros') }),
   z.object({ accion: z.literal('punto') }),
+  /** Cambia los anillos de servicio (ADR 0009): hasta tres radios en metros. */
+  z.object({ accion: z.literal('poner_anillos'), radios: z.array(z.number().positive().max(50_000)).min(1).max(10) }),
+  /** Vuelve a los anillos por omisión (1 km y 1,5 km). */
+  z.object({ accion: z.literal('anillos_omision') }),
   /** Hace una de las preguntas pendientes («poner un tope de precio»): el asistente pregunta y espera la respuesta. */
   z.object({ accion: z.literal('preguntar'), campo: z.enum(['precio', 'distrito', 'tipo', 'trabajo', 'lugar']) }),
 ]);
@@ -422,7 +434,7 @@ export type Ajuste = z.infer<typeof ESQUEMA_AJUSTE>;
 /** Aplica un ajuste sobre la consulta. null si el ajuste no tiene sentido (p. ej. un distrito que no existe). */
 export function aplicarAjuste(previa: Consulta | null, a: Ajuste, distritos: string[]): Consulta | null {
   if (a.accion === 'nueva') return vacia();
-  if (a.accion === 'punto' || a.accion === 'preguntar') return previa;
+  if (a.accion === 'punto' || a.accion === 'preguntar' || a.accion === 'poner_anillos' || a.accion === 'anillos_omision') return previa;
   const c = copiar(previa && previa.intencion === 'buscar_avisos' ? previa : { ...vacia(), intencion: 'buscar_avisos' });
   c.intencion = 'buscar_avisos';
   switch (a.accion) {

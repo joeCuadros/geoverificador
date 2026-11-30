@@ -11,7 +11,9 @@
  * redacción determinista. Sin proveedor (modo «reglas») la respuesta siempre es la determinista.
  */
 import { z } from 'zod';
+import { ANILLOS_POR_OMISION, normalizarAnillos } from '@geoverificador/dominio/anillos';
 import { enArequipa } from '@geoverificador/dominio/avisos';
+import { avisoDeLimites, decirRadios, textoDeAnillos } from './anillos.ts';
 import { CONSULTA_VACIA, PREGUNTA, loQueFalta, nombreBonito, type Consulta, type Faltante } from './consulta.ts';
 import { CRITERIOS, LIMITES, type CriterioEvaluado, type IdCriterio } from './criterios.ts';
 import { ESQUEMA_AJUSTE, aplicarAjuste, entender, type Ajuste, type Aclaracion, type Entendimiento } from './dialogo.ts';
@@ -40,6 +42,11 @@ export interface EstadoConversacion {
   sinAvanzar?: number;
   /** Ids de los avisos de la última búsqueda, en el orden mostrado: «compara el 1 y el 2» se refiere a ellos. */
   ultimosAvisos?: number[];
+  /**
+   * Los anillos de servicio que pidió la persona, en metros (ADR 0009). Ausente: los de por omisión (1 km y 1,5 km). Es una preferencia de vista: la conserva
+   * cada turno, también al empezar una búsqueda nueva, hasta que pida «vuelve a lo normal».
+   */
+  anillos?: number[];
 }
 export const ESTADO_INICIAL: EstadoConversacion = { consulta: null, pendiente: null };
 
@@ -155,6 +162,7 @@ const estadoZ = z.object({
   aclaracion: z.object({ campo: z.enum(['trabajoLugar', 'lugarCerca']), opciones: z.array(z.string().max(160)).max(5) }).nullable().optional(),
   sinAvanzar: z.number().int().min(0).max(100).optional(),
   ultimosAvisos: z.array(z.number().int()).max(10).optional(),
+  anillos: z.array(z.number().positive().max(50_000)).max(3).optional(),
 });
 
 /** El estado que manda el cliente puede venir manipulado: se acepta solo si tiene la forma esperada; si no, se empieza de cero. */
@@ -162,7 +170,7 @@ export function sanearEstado(crudo: unknown): EstadoConversacion {
   const r = estadoZ.safeParse(crudo);
   if (!r.success) return { ...ESTADO_INICIAL };
   const e = r.data;
-  return { consulta: e.consulta ?? null, pendiente: e.pendiente ?? null, aclaracion: e.aclaracion ?? null, sinAvanzar: e.sinAvanzar ?? 0, ultimosAvisos: e.ultimosAvisos ?? [] };
+  return { consulta: e.consulta ?? null, pendiente: e.pendiente ?? null, aclaracion: e.aclaracion ?? null, sinAvanzar: e.sinAvanzar ?? 0, ultimosAvisos: e.ultimosAvisos ?? [], ...(e.anillos?.length ? { anillos: normalizarAnillos(e.anillos) } : {}) };
 }
 
 // ------------------------------------------------------------------ Frases
@@ -266,8 +274,21 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
   };
   const punto = extra.punto && Number.isFinite(extra.punto.lat) && Number.isFinite(extra.punto.lon) ? extra.punto : null;
   const sinAvanzar = estado.sinAvanzar ?? 0;
-  const avanza = (e: Partial<EstadoConversacion> = {}): EstadoConversacion => ({ consulta: estado.consulta, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: estado.ultimosAvisos, ...e });
-  const sinAvance = (e: Partial<EstadoConversacion> = {}): EstadoConversacion => ({ consulta: estado.consulta, pendiente: estado.pendiente, aclaracion: estado.aclaracion, sinAvanzar: sinAvanzar + 1, ultimosAvisos: estado.ultimosAvisos, ...e });
+  const conAnillos = estado.anillos ? { anillos: estado.anillos } : {};
+  const avanza = (e: Partial<EstadoConversacion> = {}): EstadoConversacion => ({ consulta: estado.consulta, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: estado.ultimosAvisos, ...conAnillos, ...e });
+  const sinAvance = (e: Partial<EstadoConversacion> = {}): EstadoConversacion => ({ consulta: estado.consulta, pendiente: estado.pendiente, aclaracion: estado.aclaracion, sinAvanzar: sinAvanzar + 1, ultimosAvisos: estado.ultimosAvisos, ...conAnillos, ...e });
+  /** Pide al modelo (si lo hay) que reescriba la frase de apertura; solo se acepta si cada cifra y enlace sale de las herramientas. */
+  const conModelo = async (mensajeDicho: string, consultaDicha: Consulta, borrador: string): Promise<{ apertura: string; modo: Respuesta['modo']; descartado: boolean }> => {
+    if (!proveedor) return { apertura: borrador, modo: 'reglas', descartado: false };
+    try {
+      const propuesto = (await proveedor.redactar({ mensaje: mensajeDicho, consulta: consultaDicha, salidas: herramientas.map((h) => h.salida), borrador })).trim();
+      const v = verificarRespuesta(propuesto, herramientas.map((h) => h.salida), [mensajeDicho, ...LIMITES]);
+      if (v.ok && propuesto && propuesto.length <= 400 && !propuesto.includes('\n')) return { apertura: propuesto, modo: 'modelo', descartado: false };
+    } catch {
+      // Un fallo del modelo no cambia nada: se usa la redacción determinista.
+    }
+    return { apertura: borrador, modo: 'reglas', descartado: true };
+  };
   const base = (p: Partial<Respuesta> & Pick<Respuesta, 'titular' | 'tipo'>): Respuesta => ({
     texto: p.titular, estado, consulta: null, herramientas, avisos: [], descartadoPorVerificacion: false, modo: 'reglas', entendido: [], correcciones: [], sugerencias: [], resultados: null, ficha: null, comparacion: null, cobertura, ...p,
   });
@@ -322,6 +343,8 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
         e = { consulta: c, acto: 'reinicio', correcciones: [], dudas: [], respondio: null, cambios: [], noSirvio: false, sinPreferencia: false, necesita: null };
       } else if (a.accion === 'punto') {
         e = { consulta: estado.consulta ?? CONSULTA_VACIA, acto: 'punto', correcciones: [], dudas: [], respondio: null, cambios: [], noSirvio: false, sinPreferencia: false, necesita: null };
+      } else if (a.accion === 'poner_anillos' || a.accion === 'anillos_omision') {
+        e = { consulta: estado.consulta ?? CONSULTA_VACIA, acto: 'anillos', correcciones: [], dudas: [], respondio: null, cambios: [], noSirvio: false, sinPreferencia: false, necesita: null, ...(a.accion === 'poner_anillos' ? { anillos: normalizarAnillos(a.radios), anillosPedidos: a.radios } : { anillos: 'omision' as const }) };
       } else if (a.accion === 'preguntar') {
         const previa = estado.consulta && estado.consulta.intencion === 'buscar_avisos' ? estado.consulta : { ...CONSULTA_VACIA, intencion: 'buscar_avisos' as const, criterios: [], noDisponible: [], avisos: [], posiciones: [] };
         e = { consulta: previa, acto: 'seguimiento', correcciones: [], dudas: [], respondio: null, cambios: [], noSirvio: false, sinPreferencia: false, necesita: a.campo };
@@ -343,7 +366,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
     if (e.acto === 'reinicio') {
       const cob = await verCobertura();
       const titular = 'Listo, empecemos de nuevo. Cuéntame qué vivienda buscas en Arequipa: tipo, distrito, precio máximo y qué quieres tener cerca.';
-      return base({ titular, tipo: 'info', consulta: e.consulta, estado: { consulta: null, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: [] }, sugerencias: ejemplos(cob, Boolean(punto)) });
+      return base({ titular, tipo: 'info', consulta: e.consulta, estado: { consulta: null, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: [], ...conAnillos }, sugerencias: ejemplos(cob, Boolean(punto)) });
     }
 
     if (e.acto === 'saludo') {
@@ -384,6 +407,38 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
       const titular = `En el punto elegido${punto.etiqueta ? ` («${punto.etiqueta}»)` : ''}: ${f.distrito ? `distrito de ${nombreBonito(f.distrito)}` : 'distrito sin dato'}, ${zona}. Esto es lo más cercano de cada cosa:`;
       const texto = [titular, ...lineas, ...(f.peligros.length ? ['Peligros de contexto (no son una evaluación del predio):', ...f.peligros.map((x) => `• ${x.texto}${x.fuente ? ` · fuente: ${x.fuente}` : ''}${x.fecha ? ` (${x.fecha})` : ''}`)] : []), '', ...f.limites].join('\n');
       return base({ titular, texto, tipo: 'info', consulta: e.consulta, estado: avanza(), ficha: f, entendido: await chips(estado.consulta), sugerencias: estado.consulta?.tipo || estado.consulta?.tipoCualquiera ? siguientesPasos(estado.consulta, { cobertura: cob, mostrados: estado.ultimosAvisos?.length ?? 0, hayPunto: false }).filter((s) => s.rol !== 'punto') : ejemplos(cob, false).filter((s) => s.rol !== 'punto') });
+    }
+
+    if (e.acto === 'anillos') {
+      const nuevos = Array.isArray(e.anillos) ? e.anillos : undefined;
+      const radios = nuevos ?? [...ANILLOS_POR_OMISION];
+      // Los anillos son una preferencia de vista: no tocan la búsqueda ni la pregunta pendiente, que se repite al final para no perderla.
+      const siguiente: EstadoConversacion = { consulta: estado.consulta, pendiente: estado.pendiente, aclaracion: estado.aclaracion, sinAvanzar: 0, ultimosAvisos: estado.ultimosAvisos, ...(nuevos ? { anillos: nuevos } : {}) };
+      const pendiente = estado.pendiente && estado.pendiente !== 'aclarar' ? PREGUNTA[estado.pendiente] : null;
+      const limite = nuevos ? avisoDeLimites(e.anillosPedidos ?? [], radios) : null;
+      const entendido = await chips(estado.consulta);
+      const otrosAnillos: Sugerencia[] = [
+        { texto: 'Anillos de 1 y 2 km', mensaje: 'anillos de 1 y 2 km', rol: 'siguiente' },
+        { texto: 'Anillos por defecto', mensaje: 'vuelve a lo normal', rol: 'siguiente' },
+      ];
+      const sinMedir = (frases: (string | null)[]) => {
+        const titular = frases.filter(Boolean).join(' ');
+        const sugerencias: Sugerencia[] = [{ texto: '¿Qué hay en el punto que elegí?', ajuste: { accion: 'punto' } as Ajuste, rol: 'punto' }, ...otrosAnillos];
+        return base({ titular, texto: [titular, ...(pendiente ? ['', pendiente] : [])].join('\n'), tipo: 'info', consulta: e.consulta, estado: siguiente, entendido, sugerencias: punto ? otrosAnillos : sugerencias });
+      };
+      const adelante = nuevos ? `Listo: desde ahora uso anillos de ${decirRadios(radios)}.` : `Listo: volví a los anillos por omisión, ${decirRadios(radios)}.`;
+      if (!punto) return sinMedir([adelante, limite, 'Elige un punto en el mapa o abre un aviso y te cuento cuántos servicios hay en cada anillo.']);
+      if (!enArequipa(punto.lat, punto.lon)) return sinMedir([adelante, limite, 'Ese punto está fuera de Arequipa: los datos de GeoVerificador solo cubren Arequipa metropolitana. Elige otro punto en el mapa.']);
+      try {
+        const r = await usar('entorno_por_anillos', { lat: punto.lat, lon: punto.lon, radios });
+        const t = textoDeAnillos(r, punto.etiqueta ?? null);
+        const { apertura, modo, descartado } = await conModelo(mensaje, e.consulta, t.titular);
+        const titular = [adelante, limite, apertura].filter(Boolean).join(' ');
+        const texto = [adelante, ...(limite ? [limite] : []), '', t.texto.replace(t.titular, apertura), ...(pendiente ? ['', pendiente] : [])].join('\n');
+        return base({ titular, texto, tipo: 'info', consulta: e.consulta, estado: siguiente, entendido, modo, descartadoPorVerificacion: descartado, sugerencias: otrosAnillos });
+      } catch (err) {
+        return base({ titular: `No pude medir los anillos en ese punto: ${err instanceof Error ? err.message : String(err)}`, tipo: 'info', consulta: e.consulta, estado: siguiente, entendido });
+      }
     }
 
     if (e.acto === 'comparar') {
@@ -477,7 +532,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
     const previos = [...lineasDeCorreccion(), ...(frasePrevia ? [frasePrevia] : e.cambios.length ? [fraseDeCambios(e.cambios, c)].filter((x): x is string => Boolean(x)) : [])];
     const cob = await verCobertura();
     const entendido = await chips(c, corregidos);
-    const nuevoEstado = (ids: number[]): EstadoConversacion => ({ consulta: c, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: ids });
+    const nuevoEstado = (ids: number[]): EstadoConversacion => ({ consulta: c, pendiente: null, aclaracion: null, sinAvanzar: 0, ultimosAvisos: ids, ...conAnillos });
 
     if (r.avisos.length === 0) {
       let explicacion = r.motivoVacio ?? 'No encontré avisos que cumplan lo que pides.';
@@ -496,21 +551,7 @@ export async function responder(mensaje: string, estadoCrudo: unknown, ctx: Cont
     const tarjetas = mostrados.map(tarjeta);
     const resultados: ResultadosDeAvisos = { total: r.totalHallados, mostrados: tarjetas.length, orden: tarjetas.some((t) => t.pedidos > 0) ? ORDEN : ORDEN_SIN_CRITERIOS, tarjetas, notas: r.notas, limites: r.limites };
 
-    let apertura = titularDeAvisos(r, MAXIMO);
-    let modo: Respuesta['modo'] = 'reglas';
-    let descartado = false;
-    if (proveedor) {
-      try {
-        const propuesto = (await proveedor.redactar({ mensaje, consulta: c, salidas: herramientas.map((h) => h.salida), borrador: apertura })).trim();
-        const v = verificarRespuesta(propuesto, herramientas.map((h) => h.salida), [mensaje, ...LIMITES]);
-        if (v.ok && propuesto && propuesto.length <= 400 && !propuesto.includes('\n')) {
-          apertura = propuesto;
-          modo = 'modelo';
-        } else descartado = true;
-      } catch {
-        descartado = true;
-      }
-    }
+    const { apertura, modo, descartado } = await conModelo(mensaje, c, titularDeAvisos(r, MAXIMO));
     const titular = [...previos, apertura, ...aparte].join('\n');
     const texto = [titular, '', cuerpoDeAvisos(r, MAXIMO)].join('\n');
     return base({
