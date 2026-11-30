@@ -1,0 +1,26 @@
+{
+  "nota": "Convención del proyecto GeoVerificador (ADR 0009), no una norma ni una fuente oficial. Ninguna meta ni peso tiene un respaldo normativo: son una elección editable para que el semáforo sea legible. Es un indicador descriptivo de servicios cercanos, nunca una recomendación.",
+  "pesoPorAnillo": [1, 0.6],
+  "grupos": {
+    "salud": { "peso": 3, "meta": 3 },
+    "consultorios": { "peso": 0, "meta": 3 },
+    "educacion": { "peso": 3, "meta": 5 },
+    "transporte": { "peso": 3, "meta": 6 },
+    "areasVerdes": { "peso": 2, "meta": 2 },
+    "abastecimiento": { "peso": 3, "meta": 3 },
+    "compras": { "peso": 1, "meta": 1 },
+    "finanzas": { "peso": 1, "meta": 3 },
+    "comida": { "peso": 1, "meta": 10 },
+    "recreacion": { "peso": 1, "meta": 2 },
+    "acopio": { "peso": 0, "meta": 1 }
+  },
+  "penalizaciones": {
+    "maxima": 30,
+    "porClase": {
+      "volcanico": { "porAnillo": [15, 8], "porNivel": { "alto": 1, "moderado": 0.6, "bajo": 0.3 } },
+      "cauce": { "porAnillo": [10, 5] },
+      "geologico": { "porAnillo": [8, 4] }
+    }
+  },
+  "umbrales": { "verde": 70, "ambar": 40 }
+}

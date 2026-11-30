@@ -24,7 +24,7 @@ Ficha de un predio en Arequipa metropolitana, con datos públicos. Se elige un p
 
 Cada resultado tiene la forma `{ estado: 'CUMPLE' | 'NO CUMPLE' | 'SIN DATO' (o 'INFORMATIVO' en quebradas, contexto y precio del distrito), nombre, distanciaM, umbralM, fuente, fecha, metodo }`. Las distancias son **en línea recta** (haversine, R = 6 371 008,8 m), no recorrido a pie. Los cálculos están en `apps/estatica/public/js/calculos.js`, como funciones puras con pruebas en `apps/estatica/test/calculos.spec.ts`.
 
-La aplicación **no recomienda** dónde comprar ni construir y **no da un puntaje global**: no hay base para decidir cuánto pesa cada variable. Cada dato indica qué no cubre.
+La aplicación **no recomienda** dónde comprar ni construir y **no da un puntaje global**: no hay base para decidir cuánto pesa cada variable. Cada dato indica qué no cubre. Excepción acotada, pedida por el dueño del producto: el *indicador por anillos* (semáforo de servicios cercanos, con sus pesos a la vista, configurable y rotulado como convención, nunca una recomendación) descrito en el [ADR 0009](docs/adr/0009-anillos-y-semaforo.md); la aplicación estática de siempre sigue sin puntaje global.
 
 ### Módulos fuera de alcance
 

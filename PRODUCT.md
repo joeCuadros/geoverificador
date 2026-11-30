@@ -55,7 +55,7 @@ Name "GeoVerificador", subtitle "Predios de Arequipa". Identity to preserve: whi
 1. The chat is the main way in; the point-search sidebar is secondary and hidden by default.
 2. The person sets weights and tolerances; the system asks instead of presetting.
 3. Every number shows its source; "no data" is never zero or "meets".
-4. Informative context never scores; comparison never names a winner.
+4. Informative context never scores; comparison never names a winner. (Narrow exception requested by the product owner: the transparent, configurable "rings indicator" of ADR 0009, shown separately, with its weights visible and labelled as a project convention. It never recommends and never ranks; the legacy static app keeps "no global score".)
 5. Show only what the person asked for: the map paints the criterion they chose, nothing more.
 
 ## Accessibility & Inclusion

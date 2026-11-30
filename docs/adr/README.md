@@ -15,6 +15,7 @@ Estados: `propuesta` (falta que decida el dueño del producto), `aceptada`, `rec
 | [0006](0006-base-de-datos.md) | PostgreSQL + PostGIS y la rama `feature/base-de-datos` (MySQL) | propuesta | Fase 2 |
 | [0007](0007-paquete-de-dominio.md) | Paquete de dominio generado mientras dure la migración | aceptada (técnica) | Fase 5.2 |
 | [0008](0008-monorepo-por-capas.md) | Monorepo por capas: aplicaciones arriba, paquetes debajo | aceptada (técnica) | — |
+| [0009](0009-anillos-y-semaforo.md) | Anillos de servicio e indicador tipo semáforo (excepción acotada a «sin puntaje») | aceptada (pedida por el dueño del producto) | — |
 
 Mientras D1 a D4 estén en `propuesta`, el código nuevo se comporta así:
 
