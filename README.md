@@ -221,6 +221,8 @@ Los datos ya descargados están en el repositorio: solo es necesario regenerarlo
 - `.github/workflows/ci.yml` se ejecuta en cada `push` y `pull_request`: instala con `pnpm install --frozen-lockfile`, y corre `lint`, `test`, `build` y `datos:verificar`. No usa red para las pruebas.
 - El sitio se despliega en Vercel como sitio estático (`apps/estatica/vercel.json` publica `public/` sin instalación ni build) más las funciones de `apps/estatica/api/` (`chat.js` y `auth/*.js`). **El proyecto de Vercel debe tener «Root Directory» = `apps/estatica`** (Settings → General); el repositorio ya no despliega desde la raíz. La versión desplegada no incluye `GET /api` ni el servidor de Nest.
 
+- **Aplicación web nueva (`apps/web`) en Docker/Dokploy:** `apps/web/Dockerfile` con contexto en la raíz, una base PostgreSQL + PostGIS aparte, `GET /api/salud` para la comprobación de salud y `node packages/datos/src/cli.ts preparar | exportar-avisos | importar-avisos` para preparar la base y llevar los avisos locales. Pasos, variables y ajustes de Dokploy en [docs/despliegue-dokploy.md](docs/despliegue-dokploy.md).
+
 ## Datos y licencias
 
 - **RENIPRESS.** Salud: Registro Nacional de Entidades Prestadoras de Servicios de Salud, Superintendencia Nacional de Salud (SUSALUD), publicado en [datosabiertos.gob.pe](https://www.datosabiertos.gob.pe/dataset/registro-nacional-de-entidades-prestadoras-de-servicios-de-salud-renipress) bajo la licencia [Open Data Commons Attribution (ODC-By)](http://opendefinition.org/licenses/odc-by/); se atribuye a SUSALUD.
