@@ -3,6 +3,7 @@ import { useEffect, useRef, type MouseEvent, type RefObject } from 'react';
 import type { GrupoDeFicha, ItemDeFicha, ReporteDePunto } from '../../lib/reporte.ts';
 import '../ficha.css';
 import { ConteoDeGrupo, CuerpoDeItem, DetallesDeGrupo, EstadoChip, MasDeItem } from './FichaPartes.tsx';
+import { TableroEntorno, type PropsTablero } from './TableroEntorno.tsx';
 import type { EstadoFicha, PuntoElegido } from './tipos.ts';
 
 /** Un punto como «-16.39883, -71.53697»: latitud y longitud con punto decimal (es-PE), separadas por coma. */
@@ -121,12 +122,12 @@ function useEnfocarAlAbrir(titulo: RefObject<HTMLElement | null>) {
   }, [titulo]);
 }
 
-function FichaCompleta({ punto, r, lugarActivo, onLugar }: { punto: PuntoElegido; r: ReporteDePunto; lugarActivo: string | null; onLugar: (id: string) => void }) {
+function FichaCompleta({ punto, r, lugarActivo, onLugar, tablero }: { punto: PuntoElegido; r: ReporteDePunto; lugarActivo: string | null; onLugar: (id: string) => void; tablero?: PropsTablero }) {
   const raiz = useRef<HTMLElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
   useDesplegarAlImprimir(raiz);
   useEnfocarAlAbrir(titulo);
-  const navegacion = [...r.grupos.map((g) => ({ id: `ficha-g-${g.id}`, texto: g.corto })), { id: 'ficha-pasos', texto: 'Qué comprobar' }, { id: 'ficha-limites', texto: 'Límites' }];
+  const navegacion = [...(tablero ? [{ id: 'ficha-entorno', texto: 'Entorno' }] : []), ...r.grupos.map((g) => ({ id: `ficha-g-${g.id}`, texto: g.corto })), { id: 'ficha-pasos', texto: 'Qué comprobar' }, { id: 'ficha-limites', texto: 'Límites' }];
   return (
     <article ref={raiz} className="ficha" aria-labelledby="ficha-titulo" data-testid="ficha">
       <header className="f-cabecera">
@@ -169,6 +170,8 @@ function FichaCompleta({ punto, r, lugarActivo, onLugar }: { punto: PuntoElegido
       <p className="f-prosa f-aviso" role="note">
         {r.aviso}
       </p>
+
+      {tablero && <TableroEntorno {...tablero} />}
 
       <nav className="f-nav" aria-label="Secciones de la ficha">
         <ul>
@@ -248,7 +251,7 @@ function FichaCompleta({ punto, r, lugarActivo, onLugar }: { punto: PuntoElegido
  * informativo o sin dato), su fuente y la fecha de sus datos a la vista, y el método y los límites desplegables. Los datos vienen de GET /api/ficha (los pide `useFicha`).
  * Cada elemento con lugar en el mapa es un botón que lo resalta allí; el lugar activo se resalta aquí y en el mapa.
  */
-export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar }: { punto: PuntoElegido | null; estado: EstadoFicha; onReintentar: () => void; lugarActivo: string | null; onLugar: (id: string) => void }) {
+export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar, tablero }: { punto: PuntoElegido | null; estado: EstadoFicha; onReintentar: () => void; lugarActivo: string | null; onLugar: (id: string) => void; tablero?: PropsTablero }) {
   // Si el lugar se eligió desde el mapa, su elemento entra en la vista.
   useEffect(() => {
     if (lugarActivo) document.querySelector(`[data-lugar="${CSS.escape(lugarActivo)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -287,7 +290,7 @@ export function Ficha({ punto, estado, onReintentar, lugarActivo, onLugar }: { p
           </button>
         </div>
       ) : (
-        <FichaCompleta punto={punto} r={estado.reporte} lugarActivo={lugarActivo} onLugar={onLugar} />
+        <FichaCompleta punto={punto} r={estado.reporte} lugarActivo={lugarActivo} onLugar={onLugar} tablero={tablero} />
       )}
     </>
   );

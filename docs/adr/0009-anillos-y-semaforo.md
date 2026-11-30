@@ -59,6 +59,16 @@ Se agrega un **indicador por anillos**, separado del resto de la ficha, con esta
 - `PRODUCT.md` y `README.md` llevan una referencia mínima a este ADR; no se reescriben los principios (los firma el dueño del producto; ver ADR 0001).
 - Código: `packages/dominio/src/{categorias-servicio,anillos,semaforo}.ts` y `semaforo-pesos.json`; `packages/datos/src/anillos.ts`.
 
+## Cómo se muestra en la aplicación web
+
+- **Tablero en la ficha** (`apps/web/app/componentes/TableroEntorno.tsx`): el semáforo global con su nivel en icono y palabra (no solo color), el rótulo «Convención del proyecto,
+  no es una recomendación» siempre a la vista y un «¿Por qué?» que despliega la explicación, los peligros que restaron y los pesos usados. Debajo, una fila por grupo (nivel,
+  porcentaje y conteos por anillo), la lista de servicios con su distancia, su anillo y su fuente, y los peligros cercanos. Los grupos con peso 0 dicen que no suman ni restan.
+- **Anillos en el mapa**: se dibujan alrededor del punto elegido, distintos por su trazo y su rótulo; la persona elige cuáles ver, cambia sus radios (100 a 5 000 m, hasta tres) o
+  los restablece, y también puede pedirlos hablando («muéstrame a 2 km»): la pantalla y el asistente comparten los mismos radios.
+- **Comparar avisos** (`CompararAvisos.tsx`): de dos a tres avisos lado a lado, con los mismos anillos. **No nombra un ganador ni ordena**: las columnas siguen el orden en que se
+  agregaron y la tabla lo dice (regla 4).
+
 ## Qué pasa si se rechaza
 
 Se apaga el indicador (no se muestra) y se conservan los anillos con sus conteos y porcentajes, que son descriptivos y no puntúan.
